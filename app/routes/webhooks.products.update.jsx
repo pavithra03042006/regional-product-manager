@@ -1,7 +1,8 @@
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 
-const REGIONS = ["uk", "eu", "au"];
+import { masterShop, REGIONS } from "../utils/stores.server";
+import { enqueue } from "../utils/regional.server";
 
 const META_QUERY = `#graphql
   query RegionalMeta($id: ID!) {
@@ -15,10 +16,10 @@ const META_QUERY = `#graphql
 
 export const action = async ({ request }) => {
   // 1. Checks Shopify's signature. A fake request is rejected here.
-  const { payload, admin } = await authenticate.webhook(request);
+  const { payload, admin, shop } = await authenticate.webhook(request);
 
   // The app may have been uninstalled: nothing to do
-  if (!admin) return new Response();
+  if (!admin || shop !== masterShop()) return new Response();
 
   const eventId = request.headers.get("X-Shopify-Event-Id");
   const productId =
@@ -27,8 +28,12 @@ export const action = async ({ request }) => {
   console.log(`products/update webhook received for ${productId}`);
 
   // 2. Read the regional metafields from the US Master Store
-  const response = await admin.graphql(META_QUERY, { variables: { id: productId } });
+  const response = await admin.graphql(META_QUERY, {
+    variables: { id: productId },
+  });
   const json = await response.json();
+  if (json.errors?.length)
+    throw new Error("Could not read regional metafields");
   const product = json.data?.product;
   if (!product) return new Response();
 
@@ -43,26 +48,8 @@ export const action = async ({ request }) => {
     } catch {
       continue; // broken JSON: ignore
     }
-    if (!Number.isInteger(meta.version)) continue;
-
-    const regionRow = await prisma.region.findUnique({ where: { code: region } });
-
-    try {
-      await prisma.syncJob.create({
-        data: {
-          masterProductId: productId,
-          regionCode: region,
-          version: meta.version,
-          status: "PENDING",
-          eventId,
-          targetShop: regionRow?.shopDomain ?? null,
-        },
-      });
-      console.log(`Sync job created: ${productId} ${region} v${meta.version}`);
-    } catch (error) {
-      // P2002 = this version already has a job (duplicate webhook). Ignore it.
-      if (error.code !== "P2002") throw error;
-    }
+    if (!Number.isSafeInteger(meta?.version) || meta.version < 1) continue;
+    await enqueue(prisma, productId, region, meta.version, eventId);
   }
 
   // 4. Answer fast. The cron does the real work later.

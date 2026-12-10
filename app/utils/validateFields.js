@@ -25,6 +25,15 @@ export function checkFields(fields, mode = "draft") {
   if (mode === "publish") {
     if (!title) errors.title = "Product Title is required";
     if (!description) errors.description = "Product Description is required";
+    else if (typeof document !== "undefined") {
+      const template = document.createElement("template");
+      template.innerHTML = description;
+      template.content
+        .querySelectorAll("script, style, textarea, option")
+        .forEach((el) => el.remove());
+      if (!template.content.textContent.trim())
+        errors.description = "Product Description must contain text";
+    }
   }
 
   return errors;

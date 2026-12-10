@@ -1,220 +1,47 @@
 # Regional Product Manager
 
-A Shopify embedded app that lets merchants manage regional product content (title, description, SEO title, SEO description) for **UK, EU and Australia** from one **US Master Store**.
+Manage product titles, HTML descriptions and SEO fields for UK, EU and Australian stores from one US Shopify master store. Each deployment and database belongs to one master. Install the app on the master and each destination through Shopify so each has an offline session with `write_products` access.
 
-Merchants edit a draft, validate it, publish it, and the app syncs the published content to the matching regional store.
+## Publishing
 
----
+US publishes update the Shopify product directly. Regional publishes write a versioned JSON metafield under `regional.uk`, `regional.eu` or `regional.au`. The editor submits the digest it displayed. Shopify's [compare-and-set operation](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/metafieldsSet) rejects stale edits, including competing first publishes. Reload and review the other edit before trying again.
 
-## Tech stack
+A confirmed regional publish queues a sync job. Signed master-store product webhooks also enqueue observed versions. Duplicate deliveries are safe. Destination webhooks do not enqueue work. The worker reads the published version, resolves the regional product mapping and updates the target using its [offline Admin API session](https://shopify.dev/docs/api/shopify-app-react-router/latest/unauthenticated/unauthenticated-admin). If a newer version exists, it queues that version and marks the old one superseded.
 
-| Part | Tool |
-|---|---|
-| App framework | Shopify app template (React Router) |
-| UI | Shopify Polaris web components (`s-page`, `s-section`, ...) |
-| Database | PostgreSQL |
-| Database toolkit | Prisma |
-| Validation | zod |
-| HTML cleaning | sanitize-html |
-| Shopify API | Admin GraphQL API |
-
----
-
-## How it works
-
-### Where data lives
-
-| Data | Stored in |
-|---|---|
-| Published US content | Normal Shopify product fields (US Master Store) |
-| Published UK / EU / AU content | Metafield `regional.uk`, `regional.eu`, `regional.au` (JSON) on the US product |
-| Drafts (unpublished edits) | PostgreSQL, table `product_drafts` |
-| Sync tasks | PostgreSQL, table `sync_jobs` |
-| Which US product = which regional product | PostgreSQL, table `product_mappings` |
-| Regional store details | PostgreSQL, table `regions` |
-
-Products are **never copied** into our database. They are always read from Shopify.
-
-### Flows
-
-**Save Draft**
-Merchant edits fields, then Save Draft. The data goes only to `product_drafts`. Shopify is not changed. One draft per product and region (upsert).
-
-**Discard Draft**
-Asks for confirmation, then deletes the draft row.
-
-**Publish (US)**
-Frontend validation, then backend validation, then `productUpdate` on Shopify, then the draft is deleted only after Shopify confirms.
-
-**Publish (UK / EU / AU)**
-Frontend validation, then backend validation, then the `regional.<code>` metafield is written with a `version` number. The draft is kept until the regional sync succeeds.
-
-Metafield value example:
-
-```json
-{
-  "title": "Nike Running Shoes",
-  "description": "<p>Lightweight running shoes</p>",
-  "seoTitle": "Nike Running Shoes UK",
-  "seoDescription": "Buy lightweight Nike running shoes",
-  "version": 3,
-  "updatedAt": "2026-08-21T10:30:00.000Z"
-}
-```
-
-**Webhook to sync job**
-Shopify sends `products/update`. The app reads the `regional.*` metafields from the US store and creates a `PENDING` row in `sync_jobs` for any version that has no job yet. The webhook never calls a regional store, and it answers fast.
-
----
-
-## Validation rules
-
-The same rules run in the browser (instant feedback) and on the server (the server never trusts the browser).
-
-| Field | Rule |
-|---|---|
-| Product Title | Required for publish, trimmed, max 150 characters |
-| Product Description | Required for publish, trimmed, max 50,000 characters, HTML is cleaned |
-| SEO Title | Optional, max 70 characters |
-| SEO Description | Optional, max 160 characters |
-
-Drafts are looser: fields may be empty, but length and type rules still apply.
-
-Allowed HTML tags in descriptions: `p, b, i, strong, em, ul, ol, li, br, a` (with `href` only). Everything else, such as `<script>`, is removed.
-
----
-
-## Database tables
-
-Defined in `prisma/schema.prisma`.
-
-| Table | Purpose |
-|---|---|
-| `Session` | Shopify login sessions (from the template) |
-| `regions` | UK / EU / AU store code, name, shop domain, status |
-| `product_mappings` | US product ID to regional product ID. Unique per `(master_product_id, region_code)` |
-| `product_drafts` | One draft per `(master_product_id, region_code)`, content stored as JSON |
-| `sync_jobs` | Sync tasks with status, retry count, error. Unique per `(master_product_id, region_code, version)` so duplicate webhooks never create duplicate jobs |
-
-Sync job statuses: `PENDING`, `PROCESSING`, `SUCCESS`, `FAILED`, `RETRYING`.
-
----
-
-## Project structure (files we created or changed)
-
-```
-regional-product-manager/
-├── app/
-│   ├── routes/
-│   │   ├── app.jsx                        # Layout and left menu
-│   │   ├── app.products.jsx               # Products list: search, pagination, draft badges
-│   │   ├── app.editor.jsx                 # Product Editor: region select, Save Draft, Discard, Publish
-│   │   └── webhooks.products.update.jsx   # Webhook: creates sync_jobs rows
-│   ├── utils/
-│   │   ├── validateProduct.server.js      # Server validation and HTML cleaning
-│   │   └── validateFields.js              # Browser validation (same limits)
-│   ├── db.server.js                       # Prisma client (from template)
-│   └── shopify.server.js                  # Shopify auth and API (from template)
-├── prisma/
-│   └── schema.prisma                      # Database tables
-└── shopify.app.toml                       # App config, scopes, webhooks
-```
-
-Other files (`app._index.jsx`, `auth.*`, `webhooks.app.*`, ...) come from the Shopify template.
-
----
+The worker serializes updates within each region using PostgreSQL transaction locks. A crash releases the lock. A retried write may reapply the same fields if Shopify accepted it before the database commit. A successful sync clears only the draft revision open at publish time. It preserves newer drafts and legacy drafts without a revision marker. Failures retry after 30, 60 and 120 seconds. The dashboard shows totals, recent jobs and failure reasons.
 
 ## Setup
 
-### Requirements
+Use Node.js 22.15 or later on the Node 22 release line, or Node.js 24 LTS. The complete development toolchain requires at least 22.15. You also need PostgreSQL, Shopify CLI and Shopify development stores. Set the following environment variables for both the web and worker processes.
 
-- Node.js 18 or newer
-- PostgreSQL
-- Shopify CLI: `npm install -g @shopify/cli`
-- A Shopify Partner account and a development store (the US Master Store)
+| Variables | Values |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection URL for this master |
+| `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_APP_URL` | Your app's credentials and public HTTPS URL |
+| `SCOPES` | `write_products` |
+| `MASTER_SHOP_DOMAIN` | The master store's canonical myshopify.com domain |
+| `UK_SHOP_DOMAIN`, `EU_SHOP_DOMAIN`, `AU_SHOP_DOMAIN` | The trusted destination for each enabled region |
 
-### Steps
-
-1. Install packages:
-
-   ```bash
-   npm install
-   ```
-
-2. Create the database in PostgreSQL:
+1. Run `npm ci` and `npm run setup` to generate Prisma Client and apply committed migrations. Back up an existing production database before upgrading.
+2. Start the web app with `npm run dev` in development, or `npm run build` followed by `npm start` in production. Configure your deployed app URL, redirect URLs and webhook subscriptions. Install on each store.
+3. From an authenticated master-store session, POST JSON to `/app/api/regions` with the fields `code`, `name` and `shop_domain`. The code must be `uk`, `eu` or `au` and the domain must match its environment setting. Alternatively, provision regions and mappings in the database. Replace the sample domain and product IDs below.
 
    ```sql
-   CREATE DATABASE regional_product_manager;
+   INSERT INTO regions (code, name, shop_domain, updated_at)
+   VALUES ('uk', 'United Kingdom', 'your-uk-store.myshopify.com', now());
+   INSERT INTO product_mappings (master_product_id, region_code, target_product_id, updated_at)
+   VALUES ('gid://shopify/Product/111', 'uk', 'gid://shopify/Product/222', now());
    ```
 
-3. Create a `.env` file in the project root (never commit it):
+4. Run `npm run worker` as a separate supervised process with the same environment and database as the web app. With a local environment file, use `node --env-file=.env scripts/sync-worker.js`. For a scheduler, `npm run worker -- --once` drains eligible jobs and exits. Schedule it repeatedly so delayed retries run. The Docker image supports a second service using the worker command.
+5. From the master store, publish a mapped test product. Verify the destination fields and the dashboard's success status. For a terminal failure, correct the configuration or content and publish a new version.
 
-   ```
-   DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/regional_product_manager"
-   ```
+## Verification
 
-4. Create the tables:
+`npm test` runs unit tests. Set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm run test:db`. The suite creates and removes a unique schema, applies all migrations and exercises region creation, duplicate jobs, concurrent workers, superseded versions, retries and draft cleanup with simulated Shopify responses.
 
-   ```bash
-   npx prisma migrate dev
-   ```
+Run `npm run graphql-codegen` to verify the app's operations against its pinned Shopify Admin API schema. Then run `npm run typecheck`, `npm run lint`, `npm run build` and `npm audit --include=dev --audit-level=low`. GitHub Actions runs these checks with PostgreSQL on Node 22.15 and 24. A live two-store publish is the final deployment acceptance check.
 
-5. Add your regions (replace the domains with your real regional stores):
+Register new application routes in `app/routes.js`. The explicit route list preserves the original paths and route IDs without depending on the legacy file-route matcher.
 
-   ```sql
-   INSERT INTO regions (code, name, shop_domain, status, updated_at) VALUES
-     ('uk', 'United Kingdom', 'your-uk-store.myshopify.com', 'active', now()),
-     ('eu', 'European Union', 'your-eu-store.myshopify.com', 'active', now()),
-     ('au', 'Australia', 'your-au-store.myshopify.com', 'active', now());
-   ```
-
-6. Start the app:
-
-   ```bash
-   npm run dev
-   ```
-
-   If the CLI asks to update the app configuration, answer yes. This registers the webhook.
-
-> On Windows, stop `npm run dev` (Ctrl + C) before running `npx prisma migrate dev`.
-
-### Permissions
-
-`shopify.app.toml` uses the `write_products` scope. It covers reading and editing products and metafields.
-
----
-
-## Security rules followed
-
-- All Shopify calls run on the server. Access tokens never reach the browser.
-- Every page and action calls `authenticate.admin`. Webhooks call `authenticate.webhook`, which verifies Shopify's signature.
-- Every input is validated again on the server: product ID format, region code, field types and lengths.
-- Descriptions are cleaned with an allow-list of HTML tags.
-- Secrets live in `.env`, not in code.
-- A draft is deleted only after Shopify confirms the update.
-
----
-
-## Progress
-
-- [x] Project setup, PostgreSQL, Prisma schema
-- [x] Validation (browser and server)
-- [x] Products list with search and pagination
-- [x] Product Editor: Save Draft, Discard Draft
-- [x] Publish for US
-- [x] Publish for UK / EU / AU (regional metafield with version)
-- [x] Webhook creates `PENDING` sync jobs (no duplicates)
-- [ ] Cron workers (UK / EU / AU): claim jobs safely, update regional store, retry up to 3 times
-- [ ] Delete draft after successful regional sync
-- [ ] Sync Activity and Sync History screens
-- [ ] Regions screen
-- [ ] Dashboard
-- [ ] Security review and tests
-
----
-
-## Known limitations (current stage)
-
-- The regional stores in `regions` are placeholders until real stores are installed with the app.
-- Jobs stay `PENDING` until the cron worker is built.
-- Webhook delivery for metafield-only changes was confirmed in testing on the `products/update` topic. Re-test if you change the API version.
+The development dependency overrides in `package.json` select patched releases of GraphQL Tools utilities, lodash for the code generator, and minimatch for GraphQL configuration. When updating their parent packages, check whether the overrides can be removed and rerun code generation, the build and the full audit.

@@ -6,16 +6,24 @@ export const REGION_CODES = ["us", "uk", "eu", "au"];
 // ---------- Publish rules (strict) ----------
 const publishSchema = z
   .object({
-    title: z.string().trim()
+    title: z
+      .string()
+      .trim()
       .min(1, "Product Title is required")
       .max(150, "Product Title cannot exceed 150 characters"),
-    description: z.string().trim()
+    description: z
+      .string()
+      .trim()
       .min(1, "Product Description is required")
       .max(50000, "Description cannot exceed 50,000 characters"),
-    seoTitle: z.string().trim()
+    seoTitle: z
+      .string()
+      .trim()
       .max(70, "SEO Title cannot exceed 70 characters")
       .optional(),
-    seoDescription: z.string().trim()
+    seoDescription: z
+      .string()
+      .trim()
       .max(160, "SEO Description cannot exceed 160 characters")
       .optional(),
   })
@@ -24,10 +32,26 @@ const publishSchema = z
 // ---------- Draft rules (looser: fields can be empty) ----------
 const draftSchema = z
   .object({
-    title: z.string().trim().max(150, "Product Title cannot exceed 150 characters").optional(),
-    description: z.string().trim().max(50000, "Description cannot exceed 50,000 characters").optional(),
-    seoTitle: z.string().trim().max(70, "SEO Title cannot exceed 70 characters").optional(),
-    seoDescription: z.string().trim().max(160, "SEO Description cannot exceed 160 characters").optional(),
+    title: z
+      .string()
+      .trim()
+      .max(150, "Product Title cannot exceed 150 characters")
+      .optional(),
+    description: z
+      .string()
+      .trim()
+      .max(50000, "Description cannot exceed 50,000 characters")
+      .optional(),
+    seoTitle: z
+      .string()
+      .trim()
+      .max(70, "SEO Title cannot exceed 70 characters")
+      .optional(),
+    seoDescription: z
+      .string()
+      .trim()
+      .max(160, "SEO Description cannot exceed 160 characters")
+      .optional(),
   })
   .strict();
 
@@ -44,12 +68,31 @@ function run(schema, input) {
     return { valid: false, errors: result.error.flatten().fieldErrors };
   }
   const data = { ...result.data };
-  if (data.description) data.description = sanitizeDescription(data.description);
+  if (data.description)
+    data.description = sanitizeDescription(data.description);
   return { valid: true, data };
 }
 
 export function validateForPublish(input) {
-  return run(publishSchema, input);
+  const result = run(publishSchema, input);
+  if (result.valid) {
+    // The sanitizer decodes entities before providing text to the filter.
+    let text = "";
+    sanitizeHtml(result.data.description, {
+      allowedTags: [],
+      allowedAttributes: {},
+      textFilter(value) {
+        text += value;
+        return value;
+      },
+    });
+    if (!text.trim())
+      return {
+        valid: false,
+        errors: { description: ["Product Description must contain text"] },
+      };
+  }
+  return result;
 }
 
 export function validateForDraft(input) {

@@ -1,5 +1,5 @@
 import { useLoaderData } from "react-router";
-import { authenticate } from "../shopify.server";
+import { authenticateMaster } from "../master.server";
 import prisma from "../db.server";
 
 const PRODUCTS_QUERY = `#graphql
@@ -17,7 +17,7 @@ const PRODUCTS_QUERY = `#graphql
 `;
 
 export const loader = async ({ request }) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin } = await authenticateMaster(request);
 
   const url = new URL(request.url);
   // Keep only safe characters in the search text

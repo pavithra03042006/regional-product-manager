@@ -1,6 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFetcher, useLoaderData, useNavigate } from "react-router";
-import { authenticate } from "../shopify.server";
+import { authenticateMaster } from "../master.server";
+import {
+  regionalContent,
+  publishRegional,
+  PRODUCT_UPDATE,
+  enqueue,
+  draftReference,
+  clearPublishedDraft,
+} from "../utils/regional.server";
 import prisma from "../db.server";
 import {
   validateForDraft,
@@ -24,30 +32,13 @@ const PRODUCT_QUERY = `#graphql
       title
       descriptionHtml
       seo { title description }
-      regional: metafield(namespace: "regional", key: $key) { value }
-    }
-  }
-`;
-const PRODUCT_UPDATE = `#graphql
-  mutation ProductUpdate($product: ProductUpdateInput!) {
-    productUpdate(product: $product) {
-      product { id }
-      userErrors { field message }
-    }
-  }
-`;
-
-const METAFIELDS_SET = `#graphql
-  mutation SetRegional($metafields: [MetafieldsSetInput!]!) {
-    metafieldsSet(metafields: $metafields) {
-      metafields { id }
-      userErrors { field message }
+      regional: metafield(namespace: "regional", key: $key) { value compareDigest }
     }
   }
 `;
 // ---------------- LOADER: reads data when the page opens ----------------
 export const loader = async ({ request }) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin } = await authenticateMaster(request);
 
   const url = new URL(request.url);
   const productId = url.searchParams.get("productId");
@@ -65,7 +56,7 @@ export const loader = async ({ request }) => {
   const product = json.data?.product;
   if (!product) throw new Response("Product not found", { status: 404 });
 
-    let published;
+  let published;
   let publishedInfo = null;
   if (region === "us") {
     // US = normal product fields (no metafield)
@@ -77,13 +68,12 @@ export const loader = async ({ request }) => {
     };
   } else {
     // UK / EU / AU = regional JSON metafield
-    let meta = {};
-        publishedInfo = { version: meta.version ?? null, updatedAt: meta.updatedAt ?? null };
-    try {
-      meta = product.regional?.value ? JSON.parse(product.regional.value) : {};
-    } catch {
-      meta = {};
-    }
+    const meta = regionalContent(product.regional);
+    publishedInfo = {
+      version: meta.version,
+      updatedAt: meta.updatedAt,
+      digest: meta.digest,
+    };
     published = {
       title: meta.title ?? "",
       description: meta.description ?? "",
@@ -95,7 +85,10 @@ export const loader = async ({ request }) => {
   // 2. Draft comes from PostgreSQL
   const row = await prisma.productDraft.findUnique({
     where: {
-      masterProductId_regionCode: { masterProductId: productId, regionCode: region },
+      masterProductId_regionCode: {
+        masterProductId: productId,
+        regionCode: region,
+      },
     },
   });
 
@@ -107,26 +100,40 @@ export const loader = async ({ request }) => {
       description: d.description ?? "",
       seoTitle: d.seoTitle ?? "",
       seoDescription: d.seoDescription ?? "",
-      updatedAt: row.updatedAt.toISOString(),
+      ...draftReference(row),
     };
   }
 
-  return { productId, region, productTitle: product.title, published, publishedInfo, draft };};
+  return {
+    productId,
+    region,
+    productTitle: product.title,
+    published,
+    publishedInfo,
+    draft,
+  };
+};
 
 // ---------------- ACTION: Save Draft / Discard Draft ----------------
 export const action = async ({ request }) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, session } = await authenticateMaster(request);
   const form = await request.formData();
   const intent = form.get("intent");
   const productId = form.get("productId");
   const region = form.get("region");
 
   if (!isValidProductId(productId) || !isValidRegion(region)) {
-    return Response.json({ error: "Invalid product or region" }, { status: 400 });
+    return Response.json(
+      { error: "Invalid product or region" },
+      { status: 400 },
+    );
   }
 
   const where = {
-    masterProductId_regionCode: { masterProductId: productId, regionCode: region },
+    masterProductId_regionCode: {
+      masterProductId: productId,
+      regionCode: region,
+    },
   };
 
   if (intent === "save") {
@@ -156,7 +163,12 @@ export const action = async ({ request }) => {
       },
     });
 
-    return { productId, region, ok: true, message: "Draft saved. Shopify was not changed." };
+    return {
+      productId,
+      region,
+      ok: true,
+      message: "Draft saved. Shopify was not changed.",
+    };
   }
   if (intent === "publish") {
     // Backend validation (strict). The backend never trusts the frontend.
@@ -173,6 +185,18 @@ export const action = async ({ request }) => {
         { status: 400 },
       );
     }
+
+    const draftRow = await prisma.productDraft.findUnique({
+      where,
+      select: { id: true, updatedAt: true },
+    });
+    const ref = draftReference(draftRow);
+    const draftRef =
+      ref &&
+      String(ref.id) === form.get("draftId") &&
+      ref.updatedAt === form.get("draftUpdatedAt")
+        ? ref
+        : null;
 
     // ---------- US: update the normal Shopify product fields ----------
     if (region === "us") {
@@ -206,77 +230,55 @@ export const action = async ({ request }) => {
         );
       }
 
-      await prisma.productDraft.deleteMany({
-        where: { masterProductId: productId, regionCode: region },
-      });
+      await clearPublishedDraft(prisma, productId, region, draftRef);
 
-      return { productId, region, ok: true, message: "Published to Shopify. Draft deleted." };
+      return { productId, region, ok: true, message: "Published to Shopify." };
     }
 
     // ---------- UK / EU / AU: write the regional metafield ----------
-    // 1. Read the current version, so the new version is +1
     const currentRes = await admin.graphql(PRODUCT_QUERY, {
       variables: { id: productId, key: region },
     });
     const currentJson = await currentRes.json();
-    let currentVersion = 0;
-    try {
-      const old = JSON.parse(currentJson.data?.product?.regional?.value ?? "{}");
-      if (Number.isInteger(old.version)) currentVersion = old.version;
-    } catch {
-      currentVersion = 0;
-    }
-
-    // 2. Build the published data (only published data goes in the metafield)
-    const newVersion = currentVersion + 1;
-    const payload = {
-      title: result.data.title,
-      description: result.data.description,
-      seoTitle: result.data.seoTitle ?? "",
-      seoDescription: result.data.seoDescription ?? "",
-      version: newVersion,
-      updatedAt: new Date().toISOString(),
-    };
-
-    // 3. Write it to regional.<region> on the US Master Store
-    const metaRes = await admin.graphql(METAFIELDS_SET, {
-      variables: {
-        metafields: [
-          {
-            ownerId: productId,
-            namespace: "regional",
-            key: region,
-            type: "json",
-            value: JSON.stringify(payload),
-          },
-        ],
-      },
-    });
-    const metaJson = await metaRes.json();
-    const metaErrors = metaJson.data?.metafieldsSet?.userErrors ?? [];
-
-    if (metaErrors.length > 0 || !metaJson.data?.metafieldsSet) {
+    if (currentJson.errors?.length || !currentJson.data?.product)
+      return Response.json(
+        { productId, region, error: "Could not read the current product." },
+        { status: 502 },
+      );
+    const current = regionalContent(currentJson.data.product.regional);
+    if (form.get("baseDigest") !== (current.digest ?? ""))
       return Response.json(
         {
           productId,
           region,
           error:
-            metaErrors.map((e) => e.message).join(", ") ||
-            "Could not update the regional metafield. Your draft is still saved.",
+            "Another edit was published. Reload the editor and review your changes.",
         },
-        { status: 502 },
+        { status: 409 },
       );
-    }
-
-    // The draft is NOT deleted here. It is deleted only after the regional
-    // sync succeeds (a later phase).
+    const outcome = await publishRegional(
+      admin,
+      productId,
+      region,
+      current,
+      result.data,
+      draftRef,
+    );
+    if (outcome.error)
+      return Response.json(
+        { productId, region, error: outcome.error },
+        { status: outcome.status },
+      );
+    const newVersion = outcome.version;
+    await enqueue(prisma, productId, region, newVersion);
     return {
       productId,
       region,
       ok: true,
       message: `Published to regional.${region} (version ${newVersion}). The draft stays until the regional sync succeeds.`,
     };
-  }  if (intent === "discard") {
+  }
+  if (intent === "discard") {
     await prisma.productDraft.deleteMany({
       where: { masterProductId: productId, regionCode: region },
     });
@@ -288,8 +290,9 @@ export const action = async ({ request }) => {
 
 // ---------------- SCREEN ----------------
 export default function Editor() {
-  const { productId, region, productTitle, published, publishedInfo, draft } = useLoaderData();
-    const fetcher = useFetcher();
+  const { productId, region, productTitle, published, publishedInfo, draft } =
+    useLoaderData();
+  const fetcher = useFetcher();
   const navigate = useNavigate();
 
   // The draft (if any) is the working data, otherwise the published data
@@ -303,25 +306,45 @@ export default function Editor() {
   const [confirming, setConfirming] = useState(false);
   const [tryPublish, setTryPublish] = useState(false);
   // Reload the form when product, region or draft changes
-  const formKey = `${productId}|${region}|${draft?.updatedAt ?? "published"}`;
+  const formKey = `${productId}|${region}|${draft?.updatedAt ?? "published"}|${publishedInfo?.digest ?? ""}`;
+  const [base, setBase] = useState({
+    digest: publishedInfo?.digest ?? "",
+    draft,
+  });
+  const dirty = useRef(false);
+  const priorResult = useRef(null);
+  const subject = `${productId}|${region}`;
+  const priorSubject = useRef(subject);
   useEffect(() => {
+    const ownSuccess =
+      fetcher.data !== priorResult.current &&
+      fetcher.data?.ok &&
+      fetcher.data.productId === productId &&
+      fetcher.data.region === region;
+    priorResult.current = fetcher.data;
+    if (dirty.current && priorSubject.current === subject && !ownSuccess)
+      return;
+    dirty.current = false;
+    priorSubject.current = subject;
     setFields({
       title: working.title,
       description: working.description,
       seoTitle: working.seoTitle,
       seoDescription: working.seoDescription,
     });
+    setBase({ digest: publishedInfo?.digest ?? "", draft });
     setConfirming(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formKey]);
+  }, [formKey, fetcher.data]);
 
   const setField = (name) => (e) => {
+    dirty.current = true;
     const value = e.currentTarget.value; // read it right now, before React clears it
     setFields((f) => ({ ...f, [name]: value }));
   };
 
   // Live frontend validation
-    const draftErrors = checkFields(fields, "draft");
+  const draftErrors = checkFields(fields, "draft");
   const publishErrors = checkFields(fields, "publish");
   // Required-field errors only appear after the merchant clicks Publish
   const errors = tryPublish ? publishErrors : draftErrors;
@@ -339,21 +362,38 @@ export default function Editor() {
 
   const saveDraft = () => {
     if (hasErrors) return;
-    fetcher.submit({ intent: "save", productId, region, ...fields }, { method: "post" });
+    fetcher.submit(
+      { intent: "save", productId, region, ...fields },
+      { method: "post" },
+    );
   };
-    const publish = () => {
+  const publish = () => {
     setTryPublish(true);
     if (Object.keys(publishErrors).length > 0) return;
-    fetcher.submit({ intent: "publish", productId, region, ...fields }, { method: "post" });
+    fetcher.submit(
+      {
+        intent: "publish",
+        productId,
+        region,
+        baseDigest: base.digest,
+        draftId: String(base.draft?.id ?? ""),
+        draftUpdatedAt: base.draft?.updatedAt ?? "",
+        ...fields,
+      },
+      { method: "post" },
+    );
   };
 
   const discardDraft = () => {
     setConfirming(false);
-        setTryPublish(false);
-    fetcher.submit({ intent: "discard", productId, region }, { method: "post" });
+    setTryPublish(false);
+    fetcher.submit(
+      { intent: "discard", productId, region },
+      { method: "post" },
+    );
   };
 
-   const changeRegion = (e) => {
+  const changeRegion = (e) => {
     const newRegion = e.currentTarget.value;
     navigate(
       `/app/editor?productId=${encodeURIComponent(productId)}&region=${newRegion}`,
@@ -369,7 +409,9 @@ export default function Editor() {
       <s-section heading="Region">
         <s-select label="Region" value={region} onChange={changeRegion}>
           {Object.entries(REGION_LABELS).map(([code, label]) => (
-            <s-option key={code} value={code}>{label}</s-option>
+            <s-option key={code} value={code}>
+              {label}
+            </s-option>
           ))}
         </s-select>
         <s-text>
@@ -378,7 +420,7 @@ export default function Editor() {
             : `Published data comes from the regional.${region} metafield. It stays empty until the first publish.`}
         </s-text>
         <s-text>Unsaved changes are lost when you change the region.</s-text>
-                {region !== "us" && (
+        {region !== "us" && (
           <s-text>
             {publishedInfo?.version
               ? `Published version: ${publishedInfo.version} (updated ${publishedInfo.updatedAt})`
@@ -432,10 +474,14 @@ export default function Editor() {
 
       {confirming && (
         <s-banner tone="warning" heading="Discard this draft?">
-          <s-text>Your saved draft will be deleted. Shopify will not be changed.</s-text>
-            
-         <s-stack direction="inline" gap="base">
-            <s-button tone="critical" onClick={discardDraft}>Yes, discard</s-button>
+          <s-text>
+            Your saved draft will be deleted. Shopify will not be changed.
+          </s-text>
+
+          <s-stack direction="inline" gap="base">
+            <s-button tone="critical" onClick={discardDraft}>
+              Yes, discard
+            </s-button>
             <s-button onClick={() => setConfirming(false)}>Cancel</s-button>
           </s-stack>
         </s-banner>
@@ -452,11 +498,15 @@ export default function Editor() {
             Save Draft
           </s-button>
 
-                       <s-button onClick={publish} disabled={hasErrors || busy}>
+          <s-button onClick={publish} disabled={hasErrors || busy}>
             Publish
           </s-button>
           {draft && (
-            <s-button tone="critical" onClick={() => setConfirming(true)} disabled={busy}>
+            <s-button
+              tone="critical"
+              onClick={() => setConfirming(true)}
+              disabled={busy}
+            >
               Discard Draft
             </s-button>
           )}

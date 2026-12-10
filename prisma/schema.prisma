@@ -68,7 +68,9 @@ model ProductDraft {
 
   @@unique([masterProductId, regionCode])
   @@map("product_drafts")
-}// Sync tasks processed by the cron workers
+}
+
+// Sync tasks processed by the cron workers
 model SyncJob {
   id              Int       @id @default(autoincrement())
   masterProductId String    @map("master_product_id")
@@ -81,9 +83,11 @@ model SyncJob {
   errorMessage    String?   @map("error_message")
   retryCount      Int       @default(0) @map("retry_count")
   createdAt       DateTime  @default(now()) @map("created_at")
+  nextAttemptAt   DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
   completedAt     DateTime? @map("completed_at")
 
   @@unique([masterProductId, regionCode, version])
   @@index([regionCode, status])
+  @@index([regionCode, status, nextAttemptAt])
   @@map("sync_jobs")
 }
