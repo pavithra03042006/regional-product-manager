@@ -1,3 +1,4 @@
+import "./env.server.js";
 import "@shopify/shopify-app-react-router/adapters/node";
 import {
   ApiVersion,

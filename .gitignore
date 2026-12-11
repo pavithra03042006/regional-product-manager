@@ -13,7 +13,7 @@ node_modules
 /prisma/dev.sqlite-journal
 database.sqlite
 
-.env
+# .env is committed on purpose (local dev defaults). Keep other env files private.
 .env.*
 !.env.example
 

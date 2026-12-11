@@ -1,3 +1,4 @@
+import "../app/env.server.js";
 import { setTimeout as sleep } from "node:timers/promises";
 import process from "node:process";
 import db from "../app/db.server.js";

@@ -90,6 +90,27 @@ test("missing configuration and non-master sessions fail closed", () => {
   assert.equal(isDestination("uk", "elsewhere.myshopify.com", env), false);
 });
 
+test("store domains tolerate common .env formatting", () => {
+  for (const value of [
+    " master.myshopify.com ",
+    '"master.myshopify.com"',
+    "MASTER.myshopify.com",
+    "https://master.myshopify.com/",
+    "https://master.myshopify.com/admin",
+  ])
+    assert.equal(masterShop({ MASTER_SHOP_DOMAIN: value }), "master.myshopify.com");
+  const loose = {
+    MASTER_SHOP_DOMAIN: "https://Master.myshopify.com/",
+    UK_SHOP_DOMAIN: " britain.myshopify.com ",
+  };
+  verifyMaster("master.myshopify.com", loose);
+  assert.equal(isDestination("uk", "britain.myshopify.com", loose), true);
+  assert.throws(
+    () => masterShop({ MASTER_SHOP_DOMAIN: "your-master-store.com" }),
+    (e) => e.status === 503,
+  );
+});
+
 function post(data, type = "application/json") {
   return {
     request: new Request("https://app.example/app/api/regions", {

@@ -20,7 +20,8 @@
     "typecheck": "react-router typegen && tsc --noEmit",
     "test": "node --test tests/*.test.js",
     "test:db": "node --test tests/integration/sync.test.js",
-    "worker": "node scripts/sync-worker.js"
+    "worker": "node scripts/sync-worker.js",
+    "check:env": "node scripts/check-env.js"
   },
   "type": "module",
   "engines": {
