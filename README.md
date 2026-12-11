@@ -12,6 +12,8 @@ The worker serializes updates within each region using PostgreSQL transaction lo
 
 ## Setup
 
+Copy [`.env.example`](.env.example) to `.env` beside `package.json` and enter your PostgreSQL and Shopify settings. Git ignores your local `.env`.
+
 Use Node.js 22.15 or later on the Node 22 release line, or Node.js 24 LTS. The complete development toolchain requires at least 22.15. You also need PostgreSQL, Shopify CLI and Shopify development stores. Set the following environment variables for both the web and worker processes.
 
 | Variables | Values |
