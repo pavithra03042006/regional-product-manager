@@ -1,6 +1,20 @@
 # Regional Product Manager
 
-Manage product titles, HTML descriptions and SEO fields for UK, EU and Australian stores from one US Shopify master store. Each deployment and database belongs to one master. Install the app on the master and each destination through Shopify so each has an offline session with `write_products` access.
+Manage product titles, HTML descriptions and SEO fields for UK, EU and Australian stores from one US Shopify master store.
+
+## Open the app on Windows
+
+**Already set up? Double-click `Start.cmd`** in the project folder beside `package.json`. Keep the window open and click the Shopify preview link it shows. Press **q** in Shopify CLI to quit.
+
+**First time on this laptop?** No Docker required.
+
+1. Install [Node.js 24 LTS](https://nodejs.org/en/download) if needed. [Download the full project ZIP](https://github.com/pavithra03042006/regional-product-manager/archive/refs/heads/main.zip) and choose **Extract All**.
+2. Open the extracted folder containing `package.json`. Double-click **`Check.cmd`** and wait for **Local setup passed**.
+3. Double-click **`Start.cmd`**, enter your master store address and [sign in to Shopify](#connect-shopify).
+
+**Add a desktop shortcut.** Right-click `Start.cmd` in File Explorer and choose **Send to → Desktop (create shortcut)**. If the menu is shorter, select **Show more options** first. Leave the original file in the project folder.
+
+You can [view Start.cmd](./Start.cmd) and [view Check.cmd](./Check.cmd) on GitHub. To run them, open the files on your laptop with the rest of the project.
 
 ## Run on a laptop
 
@@ -161,6 +175,8 @@ To try regional publishing, install the app on a destination too. Open the devel
 **Existing installations.** Environment variables take precedence over `.env.local`, then `.env`. If a master is specified there, include all its destinations there too. For manual development settings copy `.env.example` to `.env.local`. A configured `DATABASE_URL` keeps using that server and receives Prisma migrations. Leave the URL empty to use a separate automatic database. Existing data is never copied from Docker. Run `npm run check:env` to check your chosen configuration. The standalone worker and production commands use their host environment and `.env`.
 
 ## Publishing
+
+Each deployment and database belongs to one master. Install the app on the master and each destination through Shopify so each has an offline session with `write_products` access.
 
 US publishes update the Shopify product directly. Regional publishes write a versioned JSON metafield under `regional.uk`, `regional.eu` or `regional.au`. The editor submits the digest it displayed. Shopify's [compare-and-set operation](https://shopify.dev/docs/api/admin-graphql/2026-07/mutations/metafieldsSet) rejects stale edits, including competing first publishes. Reload and review the other edit before trying again.
 
