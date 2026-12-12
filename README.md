@@ -140,6 +140,7 @@ Leave both terminals running. Register regions from the app or with SQL (see [Re
 | `Master store is not configured: MASTER_SHOP_DOMAIN="..." is not a valid ...` | The value is a placeholder or a custom domain | Use the store's `xxx.myshopify.com` domain. Quotes, `https://`, a trailing `/` and upper case are accepted |
 | `Master store access required` | You opened the app in a store that is not `MASTER_SHOP_DOMAIN` | Open it in the master store, or change `MASTER_SHOP_DOMAIN` and restart |
 | `DATABASE_URL cannot connect` | PostgreSQL is not running or the URL is wrong | Start PostgreSQL / the Docker container and check user, password, port and database name |
+| `Error: Bad Request` (in `singleFetchAction`) when saving | The form was posted from a host React Router doesn't trust (CSRF check) | Pull the latest `main` and restart `npm run dev`. Tunnels (`*.trycloudflare.com`) and `SHOPIFY_APP_URL` are trusted automatically; add other hosts (e.g. a custom tunnel or proxy) as a comma-separated `ALLOWED_ACTION_ORIGINS` in `.env` |
 | `npm run dev` asks you to log in or pick an app you don't own | `shopify.app.toml` points at someone else's app | Run `npm run config:link` |
 
 Restart `npm run dev` and `npm run worker` after every `.env` change.
@@ -187,7 +188,7 @@ npm run build
 npm start
 ```
 
-Run `npm run worker` as a second supervised process with the same environment and database. Set every variable from step 3 (including `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and your public HTTPS `SHOPIFY_APP_URL`) in the host's environment or in `.env`. Configure the deployed app URL, redirect URLs and webhook subscriptions with `npm run deploy`. For a scheduler instead of a long-running worker, `npm run worker -- --once` drains eligible jobs and exits; schedule it repeatedly so delayed retries run. The Docker image supports a second service using the worker command. Back up an existing production database before upgrading.
+Run `npm run worker` as a second supervised process with the same environment and database. Set every variable from step 3 (including `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and your public HTTPS `SHOPIFY_APP_URL`) in the host's environment or in `.env`. `npm run build` trusts form posts from the host in `SHOPIFY_APP_URL`, so set it before building (plus `ALLOWED_ACTION_ORIGINS` for any extra host). Configure the deployed app URL, redirect URLs and webhook subscriptions with `npm run deploy`. For a scheduler instead of a long-running worker, `npm run worker -- --once` drains eligible jobs and exits; schedule it repeatedly so delayed retries run. The Docker image supports a second service using the worker command. Back up an existing production database before upgrading.
 
 ## Regions and mappings
 
