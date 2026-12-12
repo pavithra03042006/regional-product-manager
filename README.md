@@ -10,33 +10,128 @@ A confirmed regional publish queues a sync job. Signed master-store product webh
 
 The worker serializes updates within each region using PostgreSQL transaction locks. A crash releases the lock. A retried write may reapply the same fields if Shopify accepted it before the database commit. A successful sync clears only the draft revision open at publish time. It preserves newer drafts and legacy drafts without a revision marker. Failures retry after 30, 60 and 120 seconds. The dashboard shows totals, recent jobs and failure reasons.
 
-## Quick start (copy-paste, any laptop)
+## Quick start: exact commands for any laptop
 
-Needs Git, Node.js 22.15+ or 24, Docker Desktop (running) and a Shopify Partner account with a development store. Same commands on Windows PowerShell, macOS and Linux.
+Run every command from a terminal: **PowerShell** on Windows, **Terminal** on macOS/Linux. The commands are the same on all systems unless a block says otherwise.
+
+### A. First time on a new laptop
+
+**A1. Install the tools (once per laptop).** Skip any you already have.
+
+Windows (PowerShell):
+
+```powershell
+winget install --id Git.Git -e
+winget install --id OpenJS.NodeJS.LTS -e
+winget install --id Docker.DockerDesktop -e
+```
+
+macOS (with [Homebrew](https://brew.sh)):
 
 ```bash
+brew install git node
+brew install --cask docker
+```
+
+Linux (Ubuntu/Debian): install Git, [Node.js 24](https://nodejs.org/en/download) and [Docker Engine](https://docs.docker.com/engine/install/).
+
+Close and reopen the terminal, **start Docker Desktop** and wait until it says it is running. Then check the versions (Node must be 22.15+ or 24) and install the Shopify CLI:
+
+```bash
+git --version
+node -v
+docker -v
 npm install -g @shopify/cli@latest
+shopify version
+```
+
+**A2. Get the code and the database.**
+
+```bash
 git clone https://github.com/pavithra03042006/regional-product-manager.git
 cd regional-product-manager
 npm ci
-docker run -d --name rpm-postgres -e POSTGRES_USER=rpm -e POSTGRES_PASSWORD=rpm -e POSTGRES_DB=regional_dev -p 5432:5432 postgres:16
+docker run -d --name rpm-postgres --restart unless-stopped -e POSTGRES_USER=rpm -e POSTGRES_PASSWORD=rpm -e POSTGRES_DB=regional_dev -p 5432:5432 postgres:16
 ```
 
-Open `.env` (already in the repo) and set `MASTER_SHOP_DOMAIN=your-store.myshopify.com`, plus `UK_SHOP_DOMAIN` / `EU_SHOP_DOMAIN` / `AU_SHOP_DOMAIN` for each regional store. Then:
+**A3. Fill in `.env`.** The file is already in the repo and its `DATABASE_URL` matches the Docker database above. Open it in any editor:
 
 ```bash
+code .env
+```
+
+(or `notepad .env` on Windows, `open -e .env` on macOS) and set your store domains, the `xxx.myshopify.com` ones from Shopify admin -> Settings -> Domains:
+
+```dotenv
+MASTER_SHOP_DOMAIN=your-master-store.myshopify.com
+UK_SHOP_DOMAIN=your-uk-store.myshopify.com
+EU_SHOP_DOMAIN=
+AU_SHOP_DOMAIN=
+```
+
+**A4. Check, link and run.**
+
+```bash
+npm run check:env
 npm run config:link
 npm run dev
 ```
 
-`npm run dev` checks your configuration first and stops with a plain-English `FAIL` line if something is wrong; fix that line in `.env` and run it again. It creates the database tables, starts the app and runs the sync worker inside it, so you only need this one terminal.
+- `check:env` must end with `Environment looks good.` Otherwise fix the `FAIL` line in `.env` and run it again.
+- `config:link`: log in to Shopify and pick the app (or create one). Only needed the first time on each laptop.
+- `npm run dev`: pick the store from `MASTER_SHOP_DOMAIN` when asked, then press `p` to open the app and click **Install**. It creates the database tables and runs the sync worker, so this one terminal is all you need. Keep it open.
 
-1. When the CLI asks for a store, pick the one in `MASTER_SHOP_DOMAIN`, then press `p` to open it and install the app.
-2. Install the app on each regional store too: open the same app URL with `?shop=your-uk-store.myshopify.com` added.
-3. In each regional store, the product you want to sync must have the **same handle** as the master product (Products -> product -> Search engine listing -> URL handle). Products are matched by handle automatically.
-4. Open the app's **Dashboard** in the master store. The *Setup checklist* shows a ✅ for every step that is done and says what is missing.
+**A5. Finish in Shopify (once).**
 
-Next time on the same laptop: `docker start rpm-postgres`, then `npm run dev`. The step-by-step version with explanations follows.
+1. Install the app on each regional store: open the app URL that `npm run dev` printed with `?shop=your-uk-store.myshopify.com` added, and click **Install**.
+2. Give each regional product the **same URL handle** as its master product (Products -> product -> Search engine listing). Products are matched by handle.
+3. Open the app's **Dashboard** in the master store. The *Setup checklist* shows ✅ for everything that is ready and says what is missing.
+
+### B. Every time after that (same laptop)
+
+Start Docker Desktop, then:
+
+```bash
+cd regional-product-manager
+docker start rpm-postgres
+npm run dev
+```
+
+Press `p` to open the app. Stop it with `Ctrl+C`.
+
+### C. Getting the latest code (after someone pushes changes)
+
+```bash
+cd regional-product-manager
+git pull --autostash origin main
+npm ci
+docker start rpm-postgres
+npm run dev
+```
+
+`--autostash` keeps your own `.env` edits and the URL changes `npm run dev` writes to `shopify.app.toml`. If git reports a conflict in `.env`, open it, keep your store domains, delete the `<<<<<<<`, `=======` and `>>>>>>>` marker lines, save, then run `git reset`. `npm run dev` applies any new database migrations itself.
+
+### D. Downloaded the ZIP instead of cloning?
+
+A ZIP folder cannot `git pull`. Clone it properly once and copy your settings over:
+
+```bash
+git clone https://github.com/pavithra03042006/regional-product-manager.git
+```
+
+Copy `.env` from the old folder into the new `regional-product-manager` folder, then follow A2 from `cd regional-product-manager` (skip `docker run` if `rpm-postgres` already exists) and A4.
+
+### E. Start completely fresh (deletes all local data)
+
+```bash
+docker rm -f rpm-postgres
+docker run -d --name rpm-postgres --restart unless-stopped -e POSTGRES_USER=rpm -e POSTGRES_PASSWORD=rpm -e POSTGRES_DB=regional_dev -p 5432:5432 postgres:16
+npm run dev
+```
+
+If port 5432 is already taken by a PostgreSQL installed on the laptop, either stop that service or use `-p 5433:5432` in `docker run` and change `DATABASE_URL` in `.env` to `...@localhost:5433/regional_dev`.
+
+The rest of this README explains each step in detail.
 
 ## Run it locally (straight after `git clone`)
 
