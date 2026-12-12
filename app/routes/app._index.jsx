@@ -119,8 +119,9 @@ function SetupStatus({ setup }) {
         ))}
         {active.length === 0 && (
           <s-paragraph>
-            ⚠️ No regional store configured. Add UK_SHOP_DOMAIN, EU_SHOP_DOMAIN
-            or AU_SHOP_DOMAIN to .env and restart the app.
+            ⚠️ No regional store configured. For local setup, add a destination
+            in stores.local.json and restart. On a server, set UK_SHOP_DOMAIN,
+            EU_SHOP_DOMAIN or AU_SHOP_DOMAIN.
           </s-paragraph>
         )}
         <s-paragraph>

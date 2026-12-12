@@ -51,10 +51,9 @@ export function ErrorBoundary() {
         <p>{message}</p>
         {database && (
           <p>
-            The database is unreachable. Start PostgreSQL (for Docker:{" "}
-            <code>docker start rpm-postgres</code>), check{" "}
-            <code>DATABASE_URL</code> in <code>.env</code>, run{" "}
-            <code>npm run setup</code>, then reload.
+            For local setup, quit the launcher and run <code>Check.cmd</code>{" "}
+            or <code>npm run check:local</code>. Then restart the app.
+            If you use your own database, check <code>DATABASE_URL</code>.
           </p>
         )}
         <p>

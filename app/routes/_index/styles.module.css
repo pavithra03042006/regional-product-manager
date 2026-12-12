@@ -1,73 +1,74 @@
 .index {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  height: 100%;
-  width: 100%;
-  text-align: center;
-  padding: 1rem;
-}
-
-.heading,
-.text {
-  padding: 0;
-  margin: 0;
-}
-
-.text {
-  font-size: 1.2rem;
-  padding-bottom: 2rem;
+  display: grid;
+  place-items: center;
+  min-height: calc(100svh - 16px);
+  background: #f3f7f5;
+  font: 1rem/1.55 Inter, system-ui, sans-serif;
+  color: #142e26;
 }
 
 .content {
-  display: grid;
-  gap: 2rem;
+  width: min(27rem, 100%);
+  box-sizing: border-box;
+  margin: 2rem auto;
+  padding: clamp(1.25rem, 5vw, 2.25rem);
+  border: 1px solid #d5e2dc;
+  border-radius: 1.25rem;
+  background: white;
+  box-shadow: 0 8px 24px #183c2b08;
+}
+
+.content h1 {
+  margin: 1rem 0 0.75rem;
+  font-size: clamp(1.6rem, 5vw, 2rem);
+  line-height: 1.13;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+.content p {
+  margin: 0;
+  color: #465e55;
 }
 
 .form {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  margin: 0 auto;
-  gap: 1rem;
-}
-
-.label {
   display: grid;
-  gap: 0.2rem;
-  max-width: 20rem;
-  text-align: left;
-  font-size: 1rem;
+  gap: 0.5rem;
+  margin-top: 1.75rem;
 }
 
-.input {
-  padding: 0.4rem;
+.form label {
+  font-weight: 600;
 }
 
-.button {
-  padding: 0.4rem;
+.form input,
+.form button {
+  min-width: 0;
+  font: inherit;
+  line-height: 1.5;
+  padding: 0.75rem;
+  border: 1px solid #778b83;
+  border-radius: 0.5rem;
 }
 
-.list {
-  list-style: none;
-  padding: 0;
-  padding-top: 3rem;
-  margin: 0;
-  display: flex;
-  gap: 2rem;
+.form p {
+  font-size: 0.875rem;
 }
 
-.list > li {
-  max-width: 20rem;
-  text-align: left;
+.form button {
+  margin-top: 1rem;
+  border: 0;
+  color: white;
+  background: #006b4c;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-@media only screen and (max-width: 50rem) {
-  .list {
-    display: block;
-  }
+.form button:hover {
+  background: #00543c;
+}
 
-  .list > li {
-    padding-bottom: 1rem;
-  }
+.form :focus-visible {
+  outline: 3px solid #007454;
+  outline-offset: 3px;
 }

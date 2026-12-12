@@ -133,7 +133,7 @@ export const action = async ({ request }) => {
         productId: form.get("productId"),
         region: form.get("region"),
         error: error?.name?.startsWith("PrismaClient")
-          ? "Could not reach the database. Check that PostgreSQL is running and DATABASE_URL in .env is correct, then try again."
+          ? "Could not reach the database. Restart the local launcher or check your PostgreSQL connection, then try again."
           : "Something went wrong talking to Shopify. Your changes are still in the form. Try again.",
       },
       { status: 500 },

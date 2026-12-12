@@ -98,7 +98,7 @@ async function sync(job, tx, adminFor, env) {
     !isDestination(regionCode, region.shopDomain, env)
   )
     throw new SyncError(
-      `The ${regionCode.toUpperCase()} store is not configured. Set ${regionCode.toUpperCase()}_SHOP_DOMAIN in .env and restart.`,
+      `The ${regionCode.toUpperCase()} store is not configured. Set ${regionCode.toUpperCase()}_SHOP_DOMAIN in stores.local.json or your server environment and restart.`,
     );
   const { shopDomain } = region;
   const target = await storeAdmin(

@@ -1,0 +1,26 @@
+Regional Product Manager  |  Windows setup
+
+1. Extract the ZIP. Keep all the files together.
+2. Install Node.js 24 LTS with npm from https://nodejs.org/en/download
+3. Open Check.cmd. Stay online while the tools download.
+   Wait for "Local setup passed". This test does not need a store.
+4. Open Start.cmd. Enter your master store's .myshopify.com address.
+   In Shopify Admin, find it under Settings > Domains.
+   Press Enter for each regional store you want to skip.
+5. Sign in to Shopify with an account that can access the app and
+   the development store. Open the preview link and approve installation.
+
+Keep the window open while working. Press q in Shopify CLI to quit.
+Next time just open Start.cmd.
+
+No Docker setup, separate database installation or .env editing is needed.
+The automatic database starts empty and keeps data on this laptop.
+It does not import data from an old Docker database.
+
+For other platforms, open a terminal in this folder and run
+    npm run check:local
+    npm run dev
+
+See README.md for store access, regional publishing and troubleshooting.
+If anything fails, keep the first error message. Never share passwords,
+access tokens, sign-in codes or your database URL.

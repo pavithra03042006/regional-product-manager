@@ -4,6 +4,10 @@ node_modules
 .DS_Store
 
 /.cache
+/.claude/worktrees/
+/app/types/*.generated.d.ts
+/app/types/*.types.d.ts
+/app/types/*.schema.json
 /build
 /app/build
 /public/build/
@@ -16,10 +20,7 @@ database.sqlite
 # .env is committed on purpose (local dev defaults). Keep other env files private.
 .env.*
 !.env.example
-
-
-
-
+stores.local.json
 
 /extensions/*/dist
 

@@ -3,8 +3,8 @@
   "private": true,
   "scripts": {
     "build": "react-router build",
-    "predev": "node scripts/check-env.js",
-    "dev": "shopify app dev",
+    "dev": "node scripts/dev.js",
+    "check:local": "node scripts/dev.js --check-local",
     "config:link": "shopify app config link",
     "generate": "shopify app generate",
     "deploy": "shopify app deploy",
@@ -23,7 +23,7 @@
     "test": "node --test tests/*.test.js",
     "test:db": "node --test tests/integration/sync.test.js",
     "worker": "node scripts/sync-worker.js",
-    "check:env": "node scripts/check-env.js"
+    "check:env": "node scripts/dev.js --check-env"
   },
   "type": "module",
   "engines": {
@@ -49,6 +49,7 @@
     "@eslint/js": "^9.39.5",
     "@react-router/dev": "^7.18.7",
     "@shopify/api-codegen-preset": "^2.0.1",
+    "@shopify/cli": "5.2.4",
     "@shopify/polaris-types": "^1.0.1",
     "@types/eslint": "^9.6.1",
     "@types/node": "^22.18.8",
@@ -56,6 +57,7 @@
     "@types/react-dom": "^18.3.7",
     "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.75.0",
+    "embedded-postgres": "16.16.0-beta.19",
     "eslint": "^9.39.5",
     "eslint-import-resolver-typescript": "^3.10.1",
     "eslint-plugin-import": "^2.32.0",

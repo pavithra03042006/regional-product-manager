@@ -12,43 +12,53 @@ export const loader = async ({ request }) => {
   return { showForm: Boolean(login) };
 };
 
+export const meta = () => [{ title: "Sign in | Regional Product Manager" }];
+
 export default function App() {
   const { showForm } = useLoaderData();
 
   return (
-    <div className={styles.index}>
+    <main className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
-        <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+        <svg
+          aria-hidden="true"
+          width="42"
+          height="42"
+          viewBox="0 0 32 32"
+          fill="none"
+          stroke="#007454"
+          strokeWidth="1.8"
+        >
+          <circle cx="16" cy="16" r="14" />
+          <ellipse cx="16" cy="16" rx="6" ry="14" />
+          <path d="M2 16h28M5 8q11 4 22 0M5 24q11-4 22 0" />
+        </svg>
+        <h1>Regional Product Manager</h1>
+        <p>
+          Open your master store to edit products and publish regional content
+          for the UK, EU and Australia.
         </p>
         {showForm && (
           <Form className={styles.form} method="post" action="/auth/login">
-            <label className={styles.label}>
-              <span>Shop domain</span>
-              <input className={styles.input} type="text" name="shop" />
-              <span>e.g: my-shop-domain.myshopify.com</span>
-            </label>
-            <button className={styles.button} type="submit">
-              Log in
-            </button>
+            <label htmlFor="shop">Shopify store domain</label>
+            <input
+              id="shop"
+              type="text"
+              name="shop"
+              required
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="your-store.myshopify.com"
+              aria-describedby="domain-hint"
+            />
+            <p id="domain-hint">
+              Find your .myshopify.com address in Shopify Admin under
+              <strong> Settings → Domains</strong>.
+            </p>
+            <button type="submit">Continue to Shopify</button>
           </Form>
         )}
-        <ul className={styles.list}>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-          <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
-          </li>
-        </ul>
       </div>
-    </div>
+    </main>
   );
 }

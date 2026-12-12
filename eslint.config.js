@@ -10,6 +10,7 @@ import hooks from "eslint-plugin-react-hooks";
 
 export default defineConfig([
   globalIgnores([
+    ".claude/worktrees/**",
     "**/node_modules/**",
     "build/**",
     "app/build/**",

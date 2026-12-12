@@ -1,5 +1,5 @@
 export const REGIONS = ["uk", "eu", "au"];
-const SHOP = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
+export const SHOP = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 
 // Accept the forms people actually paste: surrounding spaces or quotes,
 // upper case, an https:// prefix, or a trailing slash or admin path.
@@ -18,7 +18,7 @@ export function masterShop(env = process.env) {
   if (!SHOP.test(shop)) {
     const detail = env.MASTER_SHOP_DOMAIN
       ? `MASTER_SHOP_DOMAIN="${env.MASTER_SHOP_DOMAIN}" is not a valid your-store.myshopify.com domain`
-      : "MASTER_SHOP_DOMAIN is not set (create .env from .env.example)";
+      : "MASTER_SHOP_DOMAIN is not set (run the local launcher or set it on your server)";
     console.error(`[regional-product-manager] ${detail}`);
     throw new Response(`Master store is not configured: ${detail}`, {
       status: 503,
