@@ -16,8 +16,16 @@ const bad = (msg) => {
 };
 
 console.log("Checking environment\n");
+const [major, minor] = process.versions.node.split(".").map(Number);
+if (major < 22 || (major === 22 && minor < 15) || major === 23)
+  bad(
+    `Node.js ${process.versions.node} is too old. Install Node.js 22.15+ or 24 LTS`,
+  );
+else ok(`Node.js ${process.versions.node}`);
 if (!existsSync(".env"))
-  bad(".env not found in the project root. Run: cp .env.example .env");
+  bad(
+    ".env not found in the project root. Pull the latest main (it includes .env) or create it from the README",
+  );
 else ok(".env found");
 
 const master = normalizeShop(process.env.MASTER_SHOP_DOMAIN);
@@ -35,14 +43,18 @@ for (const code of REGIONS) {
     continue;
   }
   const shop = normalizeShop(value);
-  if (!SHOP.test(shop)) bad(`${name} is not a *.myshopify.com domain ("${value}")`);
+  if (!SHOP.test(shop))
+    bad(`${name} is not a *.myshopify.com domain ("${value}")`);
   else if (shop === master) bad(`${name} must differ from MASTER_SHOP_DOMAIN`);
   else ok(`${name} = ${shop}`);
 }
 
-if (!process.env.SCOPES?.split(",").includes("write_products"))
-  bad('SCOPES must include "write_products"');
-else ok(`SCOPES = ${process.env.SCOPES}`);
+if (
+  process.env.SCOPES &&
+  !process.env.SCOPES.split(",").includes("write_products")
+)
+  bad('SCOPES must include "write_products" (or remove the line)');
+else ok(`SCOPES = ${process.env.SCOPES || "from shopify.app.toml"}`);
 
 if (!process.env.DATABASE_URL) bad("DATABASE_URL is not set");
 else {
@@ -54,8 +66,17 @@ else {
     await client.connect();
     await client.query("select 1");
     ok("DATABASE_URL connects");
+    const { rows } = await client.query(
+      "select to_regclass('public.sync_jobs') is not null as ready",
+    );
+    if (!rows[0].ready)
+      console.log(
+        "  info  tables not created yet (npm run setup / npm run dev does it)",
+      );
   } catch (error) {
-    bad(`DATABASE_URL cannot connect: ${error.message}`);
+    bad(
+      `DATABASE_URL cannot connect: ${error.message}. Is PostgreSQL running? (Docker: docker start rpm-postgres)`,
+    );
   } finally {
     await client.end().catch(() => {});
   }

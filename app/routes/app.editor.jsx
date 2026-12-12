@@ -53,6 +53,10 @@ export const loader = async ({ request }) => {
     variables: { id: productId, key: region },
   });
   const json = await response.json();
+  if (json.errors?.length)
+    throw new Response(`Shopify error: ${json.errors[0].message}`, {
+      status: 502,
+    });
   const product = json.data?.product;
   if (!product) throw new Response("Product not found", { status: 404 });
 
@@ -116,8 +120,28 @@ export const loader = async ({ request }) => {
 
 // ---------------- ACTION: Save Draft / Discard Draft ----------------
 export const action = async ({ request }) => {
-  const { admin, session } = await authenticateMaster(request);
+  const auth = await authenticateMaster(request);
   const form = await request.formData();
+  try {
+    return await handleAction(auth, form);
+  } catch (error) {
+    // Auth redirects and deliberate HTTP responses pass through unchanged.
+    if (error instanceof Response) throw error;
+    console.error("[editor] action failed:", error);
+    return Response.json(
+      {
+        productId: form.get("productId"),
+        region: form.get("region"),
+        error: error?.name?.startsWith("PrismaClient")
+          ? "Could not reach the database. Check that PostgreSQL is running and DATABASE_URL in .env is correct, then try again."
+          : "Something went wrong talking to Shopify. Your changes are still in the form. Try again.",
+      },
+      { status: 500 },
+    );
+  }
+};
+
+async function handleAction({ admin, session }, form) {
   const intent = form.get("intent");
   const productId = form.get("productId");
   const region = form.get("region");
@@ -286,7 +310,7 @@ export const action = async ({ request }) => {
   }
 
   return Response.json({ error: "Unknown action" }, { status: 400 });
-};
+}
 
 // ---------------- SCREEN ----------------
 export default function Editor() {

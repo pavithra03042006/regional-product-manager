@@ -45,6 +45,8 @@ const admin = {
 };
 const db = {
   productDraft: { findUnique: async () => null },
+  region: { upsert: async () => ({}) },
+  session: { findFirst: async () => null },
   syncJob: {
     createMany: async ({ data }) => {
       calls.push(...data);
@@ -64,6 +66,7 @@ const db = {
 };
 before(async () => {
   process.env.MASTER_SHOP_DOMAIN = session.shop;
+  process.env.SYNC_WORKER_IN_WEB = "false";
   globalThis.rpmRouteFixtures = {
     db,
     authenticate: {

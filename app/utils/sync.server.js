@@ -14,10 +14,59 @@ const CURRENT = `#graphql
   query SyncContent($id: ID!, $region: String!) {
     product(id: $id) { metafield(namespace: "regional", key: $region) { value } }
   }`;
+const HANDLE = `#graphql
+  query MasterHandle($id: ID!) { product(id: $id) { handle } }`;
+const FIND_BY_HANDLE = `#graphql
+  query TargetByHandle($handle: String!) {
+    productByIdentifier(identifier: { handle: $handle }) { id }
+  }`;
 const MAX_RETRIES = 3;
+
+// Errors whose message is written for the merchant and safe to show.
+class SyncError extends Error {}
+
+async function storeAdmin(adminFor, shop, role) {
+  try {
+    return await adminFor(shop);
+  } catch {
+    throw new SyncError(
+      `The ${role} store ${shop} has not installed the app. Open the app once in that store's admin.`,
+    );
+  }
+}
+
+// No mapping yet: match the regional product by the master product's handle,
+// so most products need no manual mapping at all.
+async function autoMap(tx, source, target, job, shopDomain) {
+  const { masterProductId, regionCode } = job;
+  const json = await (
+    await source.graphql(HANDLE, {
+      variables: { id: masterProductId },
+      signal: AbortSignal.timeout(8000),
+    })
+  ).json();
+  const handle = json.data?.product?.handle;
+  if (!handle) return null;
+  const found = await (
+    await target.graphql(FIND_BY_HANDLE, {
+      variables: { handle },
+      signal: AbortSignal.timeout(8000),
+    })
+  ).json();
+  const targetProductId = found.data?.productByIdentifier?.id;
+  if (!isValidProductId(targetProductId))
+    throw new SyncError(
+      `No product with handle "${handle}" in ${shopDomain}. Create it there with the same handle, or add a product mapping.`,
+    );
+  return tx.productMapping.create({
+    data: { masterProductId, regionCode, targetProductId },
+    include: { region: true },
+  });
+}
+
 async function sync(job, tx, adminFor, env) {
   const { masterProductId, regionCode, version } = job;
-  const source = await adminFor(masterShop(env));
+  const source = await storeAdmin(adminFor, masterShop(env), "master");
   const opts = {
     variables: { id: masterProductId, region: regionCode },
     signal: AbortSignal.timeout(8000),
@@ -42,16 +91,28 @@ async function sync(job, tx, adminFor, env) {
   if (!validated.valid)
     throw new Error("Published content did not pass validation");
 
-  const mapping = await tx.productMapping.findUnique({
+  const region = await tx.region.findUnique({ where: { code: regionCode } });
+  if (
+    !region ||
+    region.status !== "active" ||
+    !isDestination(regionCode, region.shopDomain, env)
+  )
+    throw new SyncError(
+      `The ${regionCode.toUpperCase()} store is not configured. Set ${regionCode.toUpperCase()}_SHOP_DOMAIN in .env and restart.`,
+    );
+  const { shopDomain } = region;
+  const target = await storeAdmin(
+    adminFor,
+    shopDomain,
+    regionCode.toUpperCase(),
+  );
+  let mapping = await tx.productMapping.findUnique({
     where: { masterProductId_regionCode: { masterProductId, regionCode } },
     include: { region: true },
   });
+  if (!mapping) mapping = await autoMap(tx, source, target, job, shopDomain);
   if (!mapping || !isValidProductId(mapping.targetProductId))
     throw new Error("Product mapping missing or invalid");
-  const { shopDomain, status } = mapping.region;
-  if (status !== "active" || !isDestination(regionCode, shopDomain, env))
-    throw new Error("Regional store inactive or unconfigured");
-  const target = await adminFor(shopDomain);
   const response = await target.graphql(PRODUCT_UPDATE, {
     variables: {
       product: productInput(mapping.targetProductId, validated.data),
@@ -114,10 +175,13 @@ export async function processNext(db, region, adminFor, env = process.env) {
         result = {
           status: retry ? "RETRYING" : "FAILED",
           retryCount: job.retryCount + Number(retry),
-          errorMessage: safe.includes(error.message)
-            ? error.message
-            : "Sync request failed. Check store access and connectivity.",
-          nextAttemptAt: new Date(job.attemptAt.getTime() + 30000 * 2 ** job.retryCount),
+          errorMessage:
+            error instanceof SyncError || safe.includes(error.message)
+              ? error.message
+              : "Sync request failed. Check store access and connectivity.",
+          nextAttemptAt: new Date(
+            job.attemptAt.getTime() + 30000 * 2 ** job.retryCount,
+          ),
           completedAt: retry ? null : new Date(),
         };
       }

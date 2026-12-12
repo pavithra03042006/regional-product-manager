@@ -5,8 +5,10 @@ import db from "../app/db.server.js";
 import { unauthenticated } from "../app/shopify.server.js";
 import { REGIONS, masterShop } from "../app/utils/stores.server.js";
 import { processNext } from "../app/utils/sync.server.js";
+import { ensureRegions } from "../app/utils/setup.server.js";
 
 masterShop(); // Fail at startup on a missing or invalid deployment setting.
+await ensureRegions(db); // Register UK/EU/AU stores from .env.
 let stopping = false;
 for (const signal of ["SIGTERM", "SIGINT"])
   process.once(signal, () => {

@@ -3,6 +3,7 @@ import prisma from "../db.server";
 
 import { masterShop, REGIONS } from "../utils/stores.server";
 import { enqueue } from "../utils/regional.server";
+import { startBackgroundWorker } from "../worker.server";
 
 const META_QUERY = `#graphql
   query RegionalMeta($id: ID!) {
@@ -15,6 +16,7 @@ const META_QUERY = `#graphql
 `;
 
 export const action = async ({ request }) => {
+  startBackgroundWorker();
   // 1. Checks Shopify's signature. A fake request is rejected here.
   const { payload, admin, shop } = await authenticate.webhook(request);
 

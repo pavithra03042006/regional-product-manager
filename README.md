@@ -22,22 +22,21 @@ npm ci
 docker run -d --name rpm-postgres -e POSTGRES_USER=rpm -e POSTGRES_PASSWORD=rpm -e POSTGRES_DB=regional_dev -p 5432:5432 postgres:16
 ```
 
-Now make sure `.env` exists next to `package.json` (if not, create it with the block from [step 3](#3-fill-in-env)) and set `MASTER_SHOP_DOMAIN=your-store.myshopify.com` (plus any `UK_`/`EU_`/`AU_SHOP_DOMAIN`). Then:
+Open `.env` (already in the repo) and set `MASTER_SHOP_DOMAIN=your-store.myshopify.com`, plus `UK_SHOP_DOMAIN` / `EU_SHOP_DOMAIN` / `AU_SHOP_DOMAIN` for each regional store. Then:
 
 ```bash
-npm run check:env
-npm run setup
 npm run config:link
 npm run dev
 ```
 
-When `npm run dev` asks for a store, pick the one in `MASTER_SHOP_DOMAIN`, then press `p` to open and install the app. In a second terminal, from the same folder:
+`npm run dev` checks your configuration first and stops with a plain-English `FAIL` line if something is wrong; fix that line in `.env` and run it again. It creates the database tables, starts the app and runs the sync worker inside it, so you only need this one terminal.
 
-```bash
-npm run worker
-```
+1. When the CLI asks for a store, pick the one in `MASTER_SHOP_DOMAIN`, then press `p` to open it and install the app.
+2. Install the app on each regional store too: open the same app URL with `?shop=your-uk-store.myshopify.com` added.
+3. In each regional store, the product you want to sync must have the **same handle** as the master product (Products -> product -> Search engine listing -> URL handle). Products are matched by handle automatically.
+4. Open the app's **Dashboard** in the master store. The *Setup checklist* shows a ✅ for every step that is done and says what is missing.
 
-Next time on the same laptop you only need `docker start rpm-postgres`, `npm run dev` and `npm run worker`. The step-by-step version with explanations follows.
+Next time on the same laptop: `docker start rpm-postgres`, then `npm run dev`. The step-by-step version with explanations follows.
 
 ## Run it locally (straight after `git clone`)
 
@@ -82,7 +81,7 @@ createdb -U postgres regional_dev
 
 ### 3. Fill in `.env`
 
-If the repo has no `.env` yet, create a file named `.env` next to `package.json` with exactly the content below (it already matches the Docker database from step 2). Then set **`MASTER_SHOP_DOMAIN`** to your master store's `xxx.myshopify.com` domain (Shopify admin -> Settings -> Domains, not a custom domain). Leaving it empty is what causes *"Master store is not configured"*. Add `UK_SHOP_DOMAIN` / `EU_SHOP_DOMAIN` / `AU_SHOP_DOMAIN` for each region you use. If you use your own PostgreSQL instead of Docker, change `DATABASE_URL` too.
+`.env` is committed in this repo and already matches the Docker database from step 2. If it is ever missing, create a file named `.env` next to `package.json` with the content below. Set **`MASTER_SHOP_DOMAIN`** to your master store's `xxx.myshopify.com` domain (Shopify admin -> Settings -> Domains, not a custom domain). Leaving it empty is what causes *"Master store is not configured"*. Add `UK_SHOP_DOMAIN` / `EU_SHOP_DOMAIN` / `AU_SHOP_DOMAIN` for each region you use. If you use your own PostgreSQL instead of Docker, change `DATABASE_URL` too.
 
 ```dotenv
 DATABASE_URL=postgresql://rpm:rpm@localhost:5432/regional_dev
@@ -106,7 +105,7 @@ npm run check:env
 npm run setup
 ```
 
-`check:env` must end with `Environment looks good.` If it prints `FAIL`, fix that line in `.env` and run it again. `setup` generates Prisma Client and applies the migrations.
+`check:env` must end with `Environment looks good.` If it prints `FAIL`, fix that line in `.env` and run it again. `setup` generates Prisma Client and applies the migrations. (Both also run automatically: `npm run dev` runs the check and the migrations, `npm start` runs the migrations.)
 
 ### 5. Link to your Shopify app (first run on each machine)
 
@@ -124,19 +123,23 @@ npm run dev
 
 When the CLI asks for a store, choose **the same store as `MASTER_SHOP_DOMAIN`**. Press `p` to open it and install the app. Then install the app on each regional store as well (open the preview URL with `?shop=your-uk-store.myshopify.com`) so each one has an offline session.
 
-### 7. Start the sync worker (second terminal)
+### 7. Publish
 
-```bash
-npm run worker
-```
+Regions are registered automatically from `.env`, and the sync worker runs inside the app (no second terminal). Make sure each regional store has a product with the same handle as the master product, then edit the product in the master store, pick a region and click **Publish**. The dashboard's *Recent sync jobs* shows the result or tells you exactly what to fix.
 
-Leave both terminals running. Register regions from the app or with SQL (see [Regions and mappings](#regions-and-mappings)), then publish a mapped product from the master store.
+Running `npm run worker` in a second terminal as well is harmless: jobs are locked in the database, so they never run twice. To use only an external worker, set `SYNC_WORKER_IN_WEB=false` in `.env`.
 
 ### Troubleshooting
 
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `Master store is not configured: MASTER_SHOP_DOMAIN is not set` | No `.env`, or the line is missing | Do step 3, then restart `npm run dev` |
+| `npm run dev` stops with `FAIL ...` before starting | The pre-flight check found a problem | Fix the line it names in `.env` (or start PostgreSQL), then run `npm run dev` again |
+| Sync job: `The ... store ... has not installed the app` | That store has no app session yet | Open the app once in that store's admin (`?shop=that-store.myshopify.com`) |
+| Sync job: `No product with handle "..." in ...` | The regional store has no product with the master product's handle | Create it there with the same handle (or add a row to `product_mappings`). It retries automatically |
+| Sync job: `The UK store is not configured` | `UK_SHOP_DOMAIN` (or EU/AU) missing or invalid | Set it in `.env` and restart |
+| Jobs stay *Waiting* | The app has not been opened since it started, or `SYNC_WORKER_IN_WEB=false` without a worker | Open the app once, or run `npm run worker` |
+| "Something went wrong ... database is unreachable" | PostgreSQL stopped | `docker start rpm-postgres`, then reload |
 | `Master store is not configured: MASTER_SHOP_DOMAIN="..." is not a valid ...` | The value is a placeholder or a custom domain | Use the store's `xxx.myshopify.com` domain. Quotes, `https://`, a trailing `/` and upper case are accepted |
 | `Master store access required` | You opened the app in a store that is not `MASTER_SHOP_DOMAIN` | Open it in the master store, or change `MASTER_SHOP_DOMAIN` and restart |
 | `DATABASE_URL cannot connect` | PostgreSQL is not running or the URL is wrong | Start PostgreSQL / the Docker container and check user, password, port and database name |
@@ -188,11 +191,13 @@ npm run build
 npm start
 ```
 
-Run `npm run worker` as a second supervised process with the same environment and database. Set every variable from step 3 (including `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and your public HTTPS `SHOPIFY_APP_URL`) in the host's environment or in `.env`. `npm run build` trusts form posts from the host in `SHOPIFY_APP_URL`, so set it before building (plus `ALLOWED_ACTION_ORIGINS` for any extra host). Configure the deployed app URL, redirect URLs and webhook subscriptions with `npm run deploy`. For a scheduler instead of a long-running worker, `npm run worker -- --once` drains eligible jobs and exits; schedule it repeatedly so delayed retries run. The Docker image supports a second service using the worker command. Back up an existing production database before upgrading.
+The sync worker runs inside the web process by default. To run it separately instead, set `SYNC_WORKER_IN_WEB=false` and run `npm run worker` as a second supervised process with the same environment and database. Set every variable from step 3 (including `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET` and your public HTTPS `SHOPIFY_APP_URL`) in the host's environment or in `.env`. `npm run build` trusts form posts from the host in `SHOPIFY_APP_URL`, so set it before building (plus `ALLOWED_ACTION_ORIGINS` for any extra host). Configure the deployed app URL, redirect URLs and webhook subscriptions with `npm run deploy`. For a scheduler instead of a long-running worker, `npm run worker -- --once` drains eligible jobs and exits; schedule it repeatedly so delayed retries run. The Docker image supports a second service using the worker command. Back up an existing production database before upgrading.
 
 ## Regions and mappings
 
-From an authenticated master-store session, POST JSON to `/app/api/regions` with the fields `code`, `name` and `shop_domain`. The code must be `uk`, `eu` or `au` and the domain must match its environment setting. Alternatively, provision regions and mappings in the database. Replace the sample domain and product IDs below.
+**Nothing to do by default.** Regions are created from `UK_SHOP_DOMAIN`, `EU_SHOP_DOMAIN` and `AU_SHOP_DOMAIN` when the app or worker starts, and a master product is mapped to the regional product with the same handle the first time it syncs.
+
+Only if the handles differ, add the mapping yourself. Regions can also be registered by POSTing JSON (`code`, `name`, `shop_domain`) to `/app/api/regions` from an authenticated master-store session. Replace the sample domain and product IDs below.
 
 ```sql
 INSERT INTO regions (code, name, shop_domain, updated_at)

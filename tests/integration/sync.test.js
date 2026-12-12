@@ -31,29 +31,44 @@ const fields = {
   seoDescription: "",
 };
 let meta,
+  masterHandle,
+  uninstalled = false,
   destinationCalls = 0,
   reject = false;
-const adminFor = async (shop) => ({
-  async graphql(doc, { variables }) {
-    if (shop === env.MASTER_SHOP_DOMAIN) {
-      assert.equal(variables.id, master);
+const adminFor = async (shop) => {
+  if (uninstalled && shop === env.UK_SHOP_DOMAIN)
+    throw new Error("Could not find a session for shop");
+  return {
+    async graphql(doc, { variables }) {
+      if (shop === env.MASTER_SHOP_DOMAIN) {
+        assert.equal(variables.id, master);
+        if (doc.includes("MasterHandle"))
+          return Response.json({ data: { product: { handle: masterHandle } } });
+        return Response.json({
+          data: { product: { metafield: { value: JSON.stringify(meta) } } },
+        });
+      }
+      assert.equal(shop, env.UK_SHOP_DOMAIN);
+      if (doc.includes("TargetByHandle"))
+        return Response.json({
+          data: {
+            productByIdentifier:
+              variables.handle === "blue-boots" ? { id: target } : null,
+          },
+        });
+      assert.equal(variables.product.id, target);
+      assert.equal(variables.product.descriptionHtml, fields.description);
+      destinationCalls++;
       return Response.json({
-        data: { product: { metafield: { value: JSON.stringify(meta) } } },
+        data: {
+          productUpdate: reject
+            ? { userErrors: [{ message: "rejected" }] }
+            : { product: { id: target }, userErrors: [] },
+        },
       });
-    }
-    assert.equal(shop, env.UK_SHOP_DOMAIN);
-    assert.equal(variables.product.id, target);
-    assert.equal(variables.product.descriptionHtml, fields.description);
-    destinationCalls++;
-    return Response.json({
-      data: {
-        productUpdate: reject
-          ? { userErrors: [{ message: "rejected" }] }
-          : { product: { id: target }, userErrors: [] },
-      },
-    });
-  },
-});
+    },
+  };
+};
 const next = () => processNext(db, "uk", adminFor, env);
 before(async () => {
   const cli = path.join(
@@ -156,4 +171,31 @@ test("registered region, duplicate events, concurrent claims, retries and versio
   assert.equal(failed.status, "FAILED");
   assert.equal(failed.retryCount, 3);
   assert.equal(destinationCalls, beforeCalls);
+});
+
+test("regional products map by handle and setup problems explain themselves", async () => {
+  const run = async (version) => {
+    meta = { ...fields, version };
+    await enqueue(db, master, "uk", version);
+    await next();
+    return db.syncJob.findFirst({ where: { version } });
+  };
+  // Same handle in the regional store: mapped automatically, then synced.
+  await db.productMapping.deleteMany();
+  masterHandle = "blue-boots";
+  const mapped = await run(6);
+  assert.equal(mapped.status, "SUCCESS");
+  assert.equal(mapped.targetProductId, target);
+  assert.equal((await db.productMapping.findFirst()).targetProductId, target);
+  // No product with that handle: a clear, retryable message.
+  await db.productMapping.deleteMany();
+  masterHandle = "unknown";
+  const missing = await run(7);
+  assert.equal(missing.status, "RETRYING");
+  assert.match(missing.errorMessage, /No product with handle "unknown"/);
+  // Regional store never installed the app.
+  uninstalled = true;
+  const notInstalled = await run(8);
+  assert.match(notInstalled.errorMessage, /has not installed the app/);
+  uninstalled = false;
 });
