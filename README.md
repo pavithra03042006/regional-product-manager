@@ -4,31 +4,145 @@ Manage product titles, HTML descriptions and SEO fields for UK, EU and Australia
 
 ## Run on a laptop
 
-Install [Node.js 24 LTS](https://nodejs.org/en/download) with npm. You need internet for the first download and for Shopify. The launcher installs the project tools, including Shopify CLI, and starts PostgreSQL 16 on your laptop. Docker is optional.
+**Already have the project?** You can keep your supported Node.js installation. Get the latest code and run the local check once. The launcher installs the dependencies, including Shopify CLI, and starts PostgreSQL 16 for you. You can leave Docker closed and skip editing `.env`.
 
-### Windows x64
+| What you have | Where to start |
+| --- | --- |
+| The older Docker version | [Switch from Docker](#switch-from-docker) |
+| A new laptop | [Before you start](#before-you-start), then [First setup with Git](#first-setup-with-git) |
+| A working copy with no new changes | [Start on a normal day](#start-on-a-normal-day) |
+| A Git clone and new changes on GitHub | [Update a Git clone](#update-a-git-clone) |
+| A downloaded ZIP | [Set up or update a ZIP](#set-up-or-update-a-zip) |
+| A Mac or Linux computer | [macOS and Linux](#macos-and-linux) |
 
-1. **Extract the ZIP** to an ordinary folder you can write to, such as Documents. Open the extracted folder.
-2. **Double-click `Check.cmd`** for a first-time test. Wait for **Local setup passed**. This uses a temporary database and simulated Shopify responses. No Shopify account is needed for this step.
-3. **Double-click `Start.cmd`**. Enter the master development store's address from Shopify Admin → Settings → Domains, for example `blue-shop.myshopify.com`. Enter each regional store or press Enter to skip it.
-4. **Sign into Shopify** when prompted. Open the preview link in the terminal and approve installation on your development store. Keep the terminal open while using the app.
+### Before you start
 
-Next time, just open **Start.cmd**. Press **q** in Shopify CLI when finished. There is no second terminal or manual database command.
+Use **PowerShell** on Windows x64. To open it in an existing project, open the folder containing `package.json` in File Explorer, type `powershell` in the address bar and press Enter. Run commands one at a time. Skip the Git commands if you use a ZIP.
 
-### Terminal option
+```powershell
+node --version
+npm.cmd --version
+git --version
+```
 
-From the extracted folder, run the following on Windows, macOS or Linux. Use `npm.cmd` in Windows PowerShell if script execution is restricted. The supported Node versions are 22.15+ on the 22 line or 24+.
+Use [Node.js 24 LTS](https://nodejs.org/en/download) with npm. Node.js 22.15+ on the 22 line and versions 24+ are supported. For a missing tool, run its install command below, then reopen PowerShell and check the versions again. You need internet for the download and Shopify.
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS --exact
+winget install --id Git.Git --exact
+```
+
+### Switch from Docker
+
+Quit the old app first. **Keep your old folder and Docker database** until you have checked the new setup. The automatic database starts empty. Old local drafts, jobs and sessions stay in the old database. Products already published to Shopify stay in Shopify.
+
+- **Cloned with Git?** Follow [Update a Git clone](#update-a-git-clone). A clean copy of `main` can update in place.
+- **Edited the old `.env` or have other local changes?** Keep that folder intact. Use [First setup with Git](#first-setup-with-git) in a separate folder. Enter the same store addresses when asked. Leave the old `.env` in the old folder so its Docker URL stays there.
+- **Downloaded a ZIP?** Follow [Set up or update a ZIP](#set-up-or-update-a-zip).
+
+If you need the old database immediately, keep it running and set its development `DATABASE_URL` in the new folder's private `.env.local` before starting. Back it up first because the launcher applies migrations. Leave this setting empty for the automatic database.
+
+### First setup with Git
+
+Run this once from PowerShell. It creates a folder named `regional-product-manager-local` in your home folder. If that folder already contains your project, use the update steps or pick a new folder name in both commands.
+
+```powershell
+Set-Location $HOME
+git clone https://github.com/pavithra03042006/regional-product-manager.git regional-product-manager-local
+Set-Location .\regional-product-manager-local
+npm.cmd run check:local
+```
+
+Wait for **Local setup passed**. This checks the tools and runs tests against a temporary database with simulated Shopify responses. It does not require a Shopify login. Then start the app in the same window.
+
+```powershell
+npm.cmd run dev
+```
+
+Follow [Connect Shopify](#connect-shopify) when the store prompts appear.
+
+### Start on a normal day
+
+Double-click **Start.cmd** or run these commands if you used the folder above. For another location, open PowerShell in that folder and run only the last line.
+
+```powershell
+Set-Location "$HOME\regional-product-manager-local"
+npm.cmd run dev
+```
+
+Keep the window open. Press **q** in Shopify CLI to quit. The launcher remembers your stores.
+
+### Update a Git clone
+
+Use this for the current upgrade and each future code update. Quit the running app. Open PowerShell **in the existing project folder** and check which branch and files you have.
+
+```powershell
+git status --short --branch
+```
+
+Continue if you see only `## main...origin/main` (possibly with `[behind N]`). If there are changed files, a different branch or local commits, keep that folder intact and use [a separate clone](#first-setup-with-git). If Git says this is not a repository, check the folder or use the ZIP instructions.
+
+```powershell
+git pull --ff-only origin main
+npm.cmd run check:local
+```
+
+If the pull fails, stop and keep the error message. After a successful pull and **Local setup passed**, restart in the same window.
+
+```powershell
+npm.cmd run dev
+```
+
+The launcher refreshes dependencies when the lockfile changes. Shopify CLI runs the database migrations at startup. Your saved `stores.local.json` stays in place. On the same laptop and Windows account, the same master domain reopens the same automatic database.
+
+### Set up or update a ZIP
+
+1. Quit the running app. [Download the latest ZIP](https://github.com/pavithra03042006/regional-product-manager/archive/refs/heads/main.zip) and **Extract All** into a new folder. Open the inner folder containing `package.json`.
+2. If your previous folder has `stores.local.json`, copy just that file into the new folder to reuse the addresses. Otherwise, enter them at startup. Keep the old folder until you confirm the new one works.
+3. Double-click **Check.cmd**. After **Local setup passed**, double-click **Start.cmd**. The equivalent PowerShell commands from this folder are below.
+
+```powershell
+.\Check.cmd
+.\Start.cmd
+```
+
+A ZIP has no Git history. Download a fresh ZIP for each update, or switch to the Git setup once for future updates with `git pull`.
+
+### macOS and Linux
+
+For a fresh clone, install Node.js and Git, then run the following in Terminal.
 
 ```sh
+cd "$HOME"
+git clone https://github.com/pavithra03042006/regional-product-manager.git regional-product-manager-local
+cd regional-product-manager-local
+npm run check:local
+npm run dev
+```
+
+For an update, quit the app and run the following in your project folder. Apply the same clean `main` check before pulling. On a normal day, run only `npm run dev` from that folder.
+
+```sh
+git status --short --branch
+git pull --ff-only origin main
 npm run check:local
 npm run dev
 ```
 
 ### Connect Shopify
 
-For the real app you need access to the Shopify app in `shopify.app.toml` and a [development store](https://shopify.dev/docs/apps/build/dev-dashboard/development-stores). If the app belongs to a different developer account, quit and run `npm run config:link` after the local check, select an app you control, and start again. Use development stores while testing. Publishing changes products.
+1. At the first prompt, enter your master development store's address from **Shopify Admin → Settings → Domains**, for example `blue-shop.myshopify.com`. Enter each regional address or press Enter to skip it. You can start with the master alone.
+2. Sign in with an account that has access to the Shopify app in `shopify.app.toml` and a [development store](https://shopify.dev/docs/apps/build/dev-dashboard/development-stores). Open the preview link in the terminal and approve installation if prompted. Use development stores while testing. Publishing changes products.
+3. If the linked app belongs to a different account, quit and run the commands below after the local check. Select an app you control. Skip this step if the correct app is already linked.
 
-You can open the master store alone. To try regional publishing, install the app on a destination too. Open the development app URL with `?shop=your-uk-store.myshopify.com` and approve installation. Give one test product the same URL handle on both stores. In the master dashboard, check **Setup checklist**, open **Products**, edit that product, choose the region and publish. Check **Recent sync jobs** and the product in the destination store.
+```powershell
+npm.cmd run config:link
+npm.cmd run dev
+```
+
+On macOS or Linux, use `npm run config:link` and `npm run dev`.
+
+To try regional publishing, install the app on a destination too. Open the development app URL with `?shop=your-uk-store.myshopify.com` and approve installation. Give one test product the same URL handle on both stores. In the master dashboard, check **Setup checklist**, open **Products**, edit that product, choose the region and publish. Check **Recent sync jobs** and the product in the destination store.
 
 ### Settings and troubleshooting
 
