@@ -101,10 +101,14 @@ async function main() {
       process.env.PRISMA_HIDE_TIPS = "1";
       console.log("Checking Shopify CLI and testing a temporary database...");
       run(cli, ["--version"]);
+      // Exercise a second launch without touching a real store. The original
+      // database must still be available to the integration tests afterwards.
+      const second = await startDatabase(temporary);
+      second.stop();
       run("node_modules/prisma/build/index.js", ["generate"]);
       run("tests/integration/sync.test.js", []);
       console.log(
-        "Local setup passed. You can now run Start.cmd or npm run dev.",
+        "Local setup passed on a temporary database. Open Start.cmd or run npm run dev to start your store.",
       );
       return;
     }

@@ -166,13 +166,25 @@ To try regional publishing, install the app on a destination too. Open the devel
 | First download failed | Check internet access, then run `npm ci --include=dev --include=optional` from the project folder and retry. |
 | Wrong store or a skipped region | Close the launcher. Edit the saved domains in `stores.local.json` or rename it to get the prompts again. Use a different domain for each store. |
 | Shopify cannot find the app or store | Check which account is signed in, app access and the exact master domain. If needed, link your app as described above. |
-| Database won't start | Close any other launch of this store and retry. Run the local check. If you set a custom `DATABASE_URL`, verify the server and credentials. |
+| Check.cmd passes but the store database won't start | Follow [Check the saved store database](#check-the-saved-store-database). The first check uses a temporary database. |
 | Waiting jobs or missing session | Open the dashboard to start the built-in worker. Install the app in the destination store and check the product handle. |
 | Bad Request while saving through a custom tunnel | Set `ALLOWED_ACTION_ORIGINS` to your extra trusted host and restart. |
 
 **Private settings.** The tracked `.env` contains shared defaults only. The launcher saves store addresses in the ignored `stores.local.json`. Local data, including Shopify sessions, stays under `.regional-product-manager/<master-domain>` in your user home folder. Keep that folder private. The database only listens on this computer and uses a generated password and a free port. Use the same master address after an update to reopen the same local data.
 
 **Existing installations.** Environment variables take precedence over `.env.local`, then `.env`. If a master is specified there, include all its destinations there too. For manual development settings copy `.env.example` to `.env.local`. A configured `DATABASE_URL` keeps using that server and receives Prisma migrations. Leave the URL empty to use a separate automatic database. Existing data is never copied from Docker. Run `npm run check:env` to check your chosen configuration. The standalone worker and production commands use their host environment and `.env`.
+
+### Check the saved store database
+
+Quit any open Shopify CLI session for this store with **q**. From PowerShell in the latest project folder, run the following to check the store database without opening Shopify.
+
+```powershell
+.\Start.cmd --check-env
+```
+
+If PostgreSQL is still running from an earlier session, the launcher verifies the store's data folder and reconnects. **Environment looks good** means you can open **Start.cmd** once and keep that window open. A launcher that reconnects leaves the existing server running when it exits.
+
+If startup still fails, keep the data folder intact. For the automatic database, check the last lines of the `postgres.log` file named in the error. If you set a custom `DATABASE_URL`, check that server separately. Never share the `password` file or database URL.
 
 ## Publishing
 
@@ -212,7 +224,7 @@ From the master store, publish a mapped test product. Verify the destination fie
 
 ## Verification
 
-`npm test` runs unit and route tests. `npm run check:local` runs the integration tests on a disposable local database. To use a separate test server instead, set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm run test:db`. The suite creates and removes a unique schema, applies all migrations and exercises region creation, duplicate jobs, concurrent workers, superseded versions, retries and draft cleanup with simulated Shopify responses.
+`npm test` runs unit and route tests. `npm run check:local` tests reconnection and sync on a disposable local database. Run `node --test tests/integration/local-db.test.js` to check that drafts survive a restart and another store's database is rejected. To test sync on a separate server, set `TEST_DATABASE_URL` to a disposable PostgreSQL database and run `npm run test:db`. The suite creates and removes a unique schema, applies all migrations and exercises region creation, duplicate jobs, concurrent workers, superseded versions, retries and draft cleanup with simulated Shopify responses.
 
 Run `npm run graphql-codegen` to verify the app's operations against its pinned Shopify Admin API schema. Then run `npm run typecheck`, `npm run lint`, `npm run build` and `npm audit --include=dev --audit-level=low`. GitHub Actions runs these checks with PostgreSQL on Node 22.15 and 24. A live two-store publish is the final deployment acceptance check.
 
