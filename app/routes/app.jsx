@@ -2,23 +2,32 @@ import { Outlet, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { AppProvider } from "@shopify/shopify-app-react-router/react";
 import { authenticate } from "../shopify.server";
+import { masterShop } from "../utils/stores.server";
 
 export const loader = async ({ request }) => {
-  await authenticate.admin(request);
-
-  // eslint-disable-next-line no-undef
-  return { apiKey: process.env.SHOPIFY_API_KEY || "" };
+  const { session } = await authenticate.admin(request);
+  return {
+    // eslint-disable-next-line no-undef
+    apiKey: process.env.SHOPIFY_API_KEY || "",
+    isMaster: session.shop === masterShop(),
+  };
 };
 
 export default function App() {
-  const { apiKey } = useLoaderData();
+  const { apiKey, isMaster } = useLoaderData();
 
   return (
     <AppProvider embedded apiKey={apiKey}>
-      <s-app-nav>
-        <s-link href="/app">Dashboard</s-link>
-        <s-link href="/app/products">Products</s-link>
-      </s-app-nav>
+      {isMaster && (
+        <s-app-nav>
+          <s-link href="/app">Dashboard</s-link>
+          <s-link href="/app/products">Products</s-link>
+          <s-link href="/app/editor">Product Editor</s-link>
+          <s-link href="/app/sync-activity">Sync Activity</s-link>
+          <s-link href="/app/sync-history">Sync History</s-link>
+          <s-link href="/app/regions">Regions</s-link>
+        </s-app-nav>
+      )}
       <Outlet />
     </AppProvider>
   );

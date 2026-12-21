@@ -7,7 +7,68 @@ import { editorUrl, EDITOR_REGIONS } from "../utils/regions";
 export const loader = loadEditor;
 export const action = submitEditor;
 
+// Save returns the database row, so the editor doesn't need to reread Shopify.
+export function shouldRevalidate({
+  actionResult,
+  currentUrl,
+  nextUrl,
+  defaultShouldRevalidate,
+}) {
+  if (actionResult?.draft && currentUrl.href === nextUrl.href) return false;
+  return defaultShouldRevalidate;
+}
+
 export default function Editor() {
+  const { productId } = useLoaderData();
+  return productId ? <ProductForm /> : <ChooseProduct />;
+}
+
+function ChooseProduct() {
+  const { region } = useLoaderData();
+  const navigate = useNavigate();
+  const [error, setError] = useState(false);
+
+  async function choose() {
+    setError(false);
+    try {
+      const products = await shopify.resourcePicker({
+        type: "product",
+        action: "select",
+        multiple: false,
+        filter: { variants: false },
+      });
+      if (products?.length) navigate(editorUrl(products[0].id, region));
+    } catch {
+      setError(true);
+    }
+  }
+
+  return (
+    <s-page heading="Product Editor">
+      <s-section heading="Choose a product to edit">
+        <s-stack gap="base">
+          <s-paragraph>
+            Choose a master product, then select the region you want to edit.
+          </s-paragraph>
+          {error && (
+            <s-banner tone="warning">
+              The picker could not open. Find your product on the Products page.
+            </s-banner>
+          )}
+          <s-stack direction="inline" gap="base" alignItems="center">
+            <s-button variant="primary" onClick={choose}>
+              Choose product
+            </s-button>
+            <s-link href="/app/products">Browse products</s-link>
+            <s-link href="/app/sync-activity">Open a draft</s-link>
+          </s-stack>
+        </s-stack>
+      </s-section>
+    </s-page>
+  );
+}
+
+function ProductForm() {
   const { productId, region, productTitle, published, publishedInfo, draft } =
     useLoaderData();
   const { data, state, submit } = useFetcher();
@@ -20,7 +81,6 @@ export default function Editor() {
   const digest = publishedInfo?.digest ?? "";
   const [fields, setFields] = useState(() => editableFields(working));
   const [base, setBase] = useState({ digest, draft });
-  const [confirming, setConfirming] = useState(false);
   const [tryPublish, setTryPublish] = useState(false);
 
   // Keep unsaved edits and their original version while the same page refreshes.
@@ -33,9 +93,9 @@ export default function Editor() {
     priorResult.current = data;
     if (editing.current === subject && !justSaved) return;
     editing.current = null;
-    setFields(editableFields(working));
-    setBase({ digest, draft });
-    setConfirming(false);
+    const currentDraft = justSaved && result.draft ? result.draft : draft;
+    setFields(editableFields(currentDraft ?? published));
+    setBase({ digest, draft: currentDraft });
     // Only a new version, product, region or action response should reset the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formKey, data]);
@@ -79,7 +139,6 @@ export default function Editor() {
   }
 
   function discardDraft() {
-    setConfirming(false);
     setTryPublish(false);
     send("discard");
   }
@@ -117,7 +176,7 @@ export default function Editor() {
         )}
       </s-section>
 
-      {draft && (
+      {base.draft && (
         <s-banner tone="info">
           You are editing a saved draft. It is not live yet.
         </s-banner>
@@ -142,21 +201,6 @@ export default function Editor() {
         </s-stack>
       </s-section>
 
-      {confirming && (
-        <s-banner tone="warning" heading="Discard this draft?">
-          <s-text>
-            Your saved draft will be deleted. Shopify will not be changed.
-          </s-text>
-
-          <s-stack direction="inline" gap="base">
-            <s-button tone="critical" onClick={discardDraft}>
-              Yes, discard
-            </s-button>
-            <s-button onClick={() => setConfirming(false)}>Cancel</s-button>
-          </s-stack>
-        </s-banner>
-      )}
-
       <s-section>
         <s-stack direction="inline" gap="base">
           <s-button
@@ -171,10 +215,11 @@ export default function Editor() {
           <s-button onClick={publish} disabled={hasErrors || busy}>
             Publish
           </s-button>
-          {draft && (
+          {base.draft && (
             <s-button
               tone="critical"
-              onClick={() => setConfirming(true)}
+              commandFor="discard-draft"
+              command="--show"
               disabled={busy}
             >
               Discard Draft
@@ -182,6 +227,28 @@ export default function Editor() {
           )}
         </s-stack>
       </s-section>
+      <s-modal id="discard-draft" heading="Discard this draft?">
+        <s-paragraph>
+          Your saved draft will be deleted. Shopify will not be changed.
+        </s-paragraph>
+        <s-button
+          slot="secondary-actions"
+          commandFor="discard-draft"
+          command="--hide"
+        >
+          Cancel
+        </s-button>
+        <s-button
+          slot="primary-action"
+          variant="primary"
+          tone="critical"
+          commandFor="discard-draft"
+          command="--hide"
+          onClick={discardDraft}
+        >
+          Yes, discard
+        </s-button>
+      </s-modal>
     </s-page>
   );
 }

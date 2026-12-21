@@ -1,7 +1,9 @@
-import { useLoaderData } from "react-router";
+import { Form, useLoaderData } from "react-router";
 import { editorUrl } from "../utils/regions";
 import { authenticateMaster } from "../master.server";
 import prisma from "../db.server";
+
+const STATUSES = ["active", "draft", "archived", "unlisted"];
 
 const PRODUCTS_QUERY = `#graphql
   query Products($first: Int!, $after: String, $query: String) {
@@ -27,16 +29,25 @@ export const loader = async ({ request }) => {
     .trim()
     .slice(0, 100);
   const after = url.searchParams.get("after") || null;
+  const filter = url.searchParams.get("status");
+  const status = STATUSES.includes(filter) ? filter : "";
+  const terms = [];
+  if (search) terms.push(`title:*${search}*`);
+  if (status) terms.push(`status:${status}`);
 
   // 1. Products come from Shopify
   const response = await admin.graphql(PRODUCTS_QUERY, {
     variables: {
       first: 20,
       after,
-      query: search ? `title:*${search}*` : null,
+      query: terms.join(" AND ") || null,
     },
   });
   const json = await response.json();
+  if (json.errors?.length || !json.data?.products)
+    throw new Response("Shopify could not load products. Please try again.", {
+      status: 502,
+    });
   const nodes = json.data?.products?.nodes ?? [];
   const pageInfo = json.data?.products?.pageInfo ?? {};
 
@@ -58,21 +69,38 @@ export const loader = async ({ request }) => {
     draftRegions: draftMap[p.id] ?? [],
   }));
 
-  return { products, pageInfo, search };
+  return { products, pageInfo, search, status };
 };
 
 export default function Products() {
-  const { products, pageInfo, search } = useLoaderData();
+  const { products, pageInfo, search, status } = useLoaderData();
+  const next = new URLSearchParams({
+    query: search,
+    status,
+    after: pageInfo.endCursor ?? "",
+  });
 
   return (
     <s-page heading="Products">
       <s-section>
-        <form method="get">
-          <s-stack direction="inline" gap="base" alignItems="end">
+        <Form method="get">
+          <s-grid
+            gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))"
+            gap="base"
+            alignItems="end"
+          >
             <s-text-field label="Search products" name="query" value={search} />
+            <s-select label="Product status" name="status" value={status}>
+              <s-option value="">All statuses</s-option>
+              {STATUSES.map((code) => (
+                <s-option key={code} value={code}>
+                  {code[0].toUpperCase() + code.slice(1)}
+                </s-option>
+              ))}
+            </s-select>
             <s-button type="submit">Search</s-button>
-          </s-stack>
-        </form>
+          </s-grid>
+        </Form>
       </s-section>
 
       <s-section>
@@ -91,7 +119,9 @@ export default function Products() {
                 <s-table-row key={p.id}>
                   <s-table-cell>
                     <s-stack direction="inline" gap="base" alignItems="center">
-                      {p.image && <s-thumbnail src={p.image} alt={p.title} size="small" />}
+                      {p.image && (
+                        <s-thumbnail src={p.image} alt={p.title} size="small" />
+                      )}
                       <s-text>{p.title}</s-text>
                     </s-stack>
                   </s-table-cell>
@@ -100,9 +130,7 @@ export default function Products() {
                     {p.draftRegions.length ? p.draftRegions.join(", ") : "None"}
                   </s-table-cell>
                   <s-table-cell>
-                    <s-link href={editorUrl(p.id)}>
-                      Edit
-                    </s-link>
+                    <s-link href={editorUrl(p.id)}>Edit</s-link>
                   </s-table-cell>
                 </s-table-row>
               ))}
@@ -111,11 +139,7 @@ export default function Products() {
         )}
 
         {pageInfo.hasNextPage && (
-          <s-button
-            href={`/app/products?query=${encodeURIComponent(search)}&after=${encodeURIComponent(pageInfo.endCursor)}`}
-          >
-            Next page
-          </s-button>
+          <s-button href={`/app/products?${next}`}>Next page</s-button>
         )}
       </s-section>
     </s-page>

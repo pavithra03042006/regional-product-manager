@@ -10,6 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import { draftReference, enqueue } from "../../app/utils/regional.server.js";
 import { regionsApi } from "../../app/utils/regions.server.js";
 import { processNext } from "../../app/utils/sync.server.js";
+import { ensureRegions } from "../../app/utils/setup.server.js";
 
 if (!process.env.TEST_DATABASE_URL)
   throw new Error("Set TEST_DATABASE_URL to a PostgreSQL test database");
@@ -160,16 +161,21 @@ test("registered region, duplicate events, concurrent claims, retries and versio
   meta = { ...fields, version: 4 };
   await enqueue(db, master, "uk", 4);
   const beforeCalls = destinationCalls;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 1; i <= 3; i++) {
     await db.syncJob.updateMany({
       where: { version: 4 },
       data: { nextAttemptAt: new Date(0) },
     });
-    await next();
+    assert.equal(await next(), true);
+    const attempt = await db.syncJob.findFirst({ where: { version: 4 } });
+    assert.equal(attempt.retryCount, i);
+    assert.equal(attempt.status, i < 3 ? "RETRYING" : "FAILED");
   }
   const failed = await db.syncJob.findFirst({ where: { version: 4 } });
   assert.equal(failed.status, "FAILED");
   assert.equal(failed.retryCount, 3);
+  assert.equal(failed.targetShop, env.UK_SHOP_DOMAIN);
+  assert.equal(await next(), false);
   assert.equal(destinationCalls, beforeCalls);
 });
 
@@ -198,4 +204,14 @@ test("regional products map by handle and setup problems explain themselves", as
   const notInstalled = await run(8);
   assert.match(notInstalled.errorMessage, /has not installed the app/);
   uninstalled = false;
+});
+
+test("opening setup preserves a disabled destination", async () => {
+  await db.region.update({
+    where: { code: "uk" },
+    data: { status: "inactive" },
+  });
+  await ensureRegions(db, env);
+  const region = await db.region.findUnique({ where: { code: "uk" } });
+  assert.equal(region.status, "inactive");
 });

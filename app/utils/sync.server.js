@@ -1,4 +1,9 @@
-import { masterShop, isDestination, REGIONS } from "./stores.server.js";
+import {
+  masterShop,
+  isDestination,
+  normalizeShop,
+  REGIONS,
+} from "./stores.server.js";
 import {
   PRODUCT_UPDATE,
   productInput,
@@ -20,7 +25,7 @@ const FIND_BY_HANDLE = `#graphql
   query TargetByHandle($handle: String!) {
     productByIdentifier(identifier: { handle: $handle }) { id }
   }`;
-const MAX_RETRIES = 3;
+const MAX_ATTEMPTS = 3;
 
 // Errors whose message is written for the merchant and safe to show.
 class SyncError extends Error {}
@@ -145,6 +150,21 @@ export async function processNext(db, region, adminFor, env = process.env) {
           AND next_attempt_at <= clock_timestamp()
         ORDER BY next_attempt_at, id LIMIT 1`;
       if (!job) return false;
+      const where = { id: job.id };
+      // Older launchers could have scheduled a fourth attempt.
+      if (job.retryCount >= MAX_ATTEMPTS) {
+        await tx.syncJob.update({
+          where,
+          data: { status: "FAILED", completedAt: new Date() },
+        });
+        return true;
+      }
+      const domain = normalizeShop(env[region.toUpperCase() + "_SHOP_DOMAIN"]);
+      const targetShop = isDestination(region, domain, env) ? domain : null;
+      await tx.syncJob.update({
+        where,
+        data: { status: "PROCESSING", targetShop },
+      });
       let result;
       try {
         result = {
@@ -153,7 +173,8 @@ export async function processNext(db, region, adminFor, env = process.env) {
           errorMessage: null,
         };
       } catch (error) {
-        const retry = job.retryCount < MAX_RETRIES;
+        const retryCount = job.retryCount + 1;
+        const retry = retryCount < MAX_ATTEMPTS;
         // Keep tokens, upstream response bodies and connection strings out of the UI.
         const safe = [
           "Published regional content unavailable",
@@ -165,7 +186,7 @@ export async function processNext(db, region, adminFor, env = process.env) {
         ];
         result = {
           status: retry ? "RETRYING" : "FAILED",
-          retryCount: job.retryCount + Number(retry),
+          retryCount,
           errorMessage:
             error instanceof SyncError || safe.includes(error.message)
               ? error.message
@@ -176,7 +197,7 @@ export async function processNext(db, region, adminFor, env = process.env) {
           completedAt: retry ? null : new Date(),
         };
       }
-      await tx.syncJob.update({ where: { id: job.id }, data: result });
+      await tx.syncJob.update({ where, data: result });
       return true;
     },
     { timeout: 30000 },

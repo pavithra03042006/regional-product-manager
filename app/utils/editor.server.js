@@ -19,20 +19,20 @@ import {
 } from "./validateProduct.server.js";
 
 const PRODUCT_QUERY = `#graphql
-  query Product($id: ID!, $key: String!) {
+  query Product($id: ID!, $key: String!, $regional: Boolean!) {
     product(id: $id) {
       id
       title
       descriptionHtml
       seo { title description }
-      regional: metafield(namespace: "regional", key: $key) { value compareDigest }
+      regional: metafield(namespace: "regional", key: $key) @include(if: $regional) { value compareDigest }
     }
   }
 `;
 
 async function readProduct(admin, productId, region) {
   const response = await admin.graphql(PRODUCT_QUERY, {
-    variables: { id: productId, key: region },
+    variables: { id: productId, key: region, regional: region !== "us" },
   });
   return response.json();
 }
@@ -41,11 +41,16 @@ function draftKey(masterProductId, regionCode) {
   return { masterProductId, regionCode };
 }
 
+function editorDraft(row) {
+  return row ? { ...editableFields(row.data), ...draftReference(row) } : null;
+}
+
 export async function loadEditor({ request }) {
   const { admin } = await authenticateMaster(request);
   const { searchParams } = new URL(request.url);
   const productId = searchParams.get("productId");
   const region = searchParams.get("region") || "us";
+  if (productId === null && isValidRegion(region)) return { region };
   if (!isValidProductId(productId) || !isValidRegion(region))
     throw new Response("Invalid product or region", { status: 400 });
 
@@ -79,7 +84,7 @@ export async function loadEditor({ request }) {
           digest: meta.digest,
         }
       : null,
-    draft: row ? { ...editableFields(row.data), ...draftReference(row) } : null,
+    draft: editorDraft(row),
   };
 }
 
@@ -131,12 +136,15 @@ export async function submitEditor({ request }) {
       return Response.json({ productId, region, errors }, { status: 400 });
 
     if (intent === "save") {
-      await prisma.productDraft.upsert({
+      const row = await prisma.productDraft.upsert({
         where,
         update: { data },
         create: { ...key, data, createdBy: session.shop },
       });
-      return success("Draft saved. Shopify was not changed.");
+      return {
+        ...success("Draft saved. Shopify was not changed."),
+        draft: editorDraft(row),
+      };
     }
 
     const ref = await matchingDraft(where, form);

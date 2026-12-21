@@ -24,7 +24,7 @@ export async function ensureRegions(db, env = process.env) {
     if (!shop) continue;
     await db.region.upsert({
       where: { code },
-      update: { shopDomain: shop, status: "active" },
+      update: { shopDomain: shop },
       create: { code, name: REGION_NAMES[code], shopDomain: shop },
     });
   }
@@ -41,11 +41,20 @@ const hasOfflineSession = async (db, shop) =>
 // What the dashboard shows under "Setup status".
 export async function setupStatus(db, env = process.env) {
   const master = normalizeShop(env.MASTER_SHOP_DOMAIN);
+  const saved = await db.region.findMany({
+    select: { code: true, shopDomain: true, status: true },
+  });
   const regions = [];
   for (const region of configuredRegions(env)) {
+    const row = saved.find((item) => item.code === region.code);
     regions.push({
       ...region,
       name: REGION_NAMES[region.code],
+      active: Boolean(
+        region.shop &&
+        row?.shopDomain === region.shop &&
+        row.status === "active",
+      ),
       installed: region.shop ? await hasOfflineSession(db, region.shop) : false,
     });
   }

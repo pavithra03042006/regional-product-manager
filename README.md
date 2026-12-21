@@ -186,6 +186,19 @@ If PostgreSQL is still running from an earlier session, the launcher verifies th
 
 If startup still fails, keep the data folder intact. For the automatic database, check the last lines of the `postgres.log` file named in the error. If you set a custom `DATABASE_URL`, check that server separately. Never share the `password` file or database URL.
 
+## App navigation
+
+Open the app in the US master store to see all six pages. Destination stores show a message directing you to the master.
+
+| Page | What you can do |
+| --- | --- |
+| Dashboard | Check product and draft counts, pending and failed syncs, active regions and setup. |
+| Products | Search by title, filter by status and select **Edit**. |
+| Product Editor | Choose a product and switch between US, UK, EU and AU. Save a draft, discard it or publish it. |
+| Sync Activity | Open a saved draft in its original region. The newest edits appear first, 20 per page. |
+| Sync History | Look up each job's status, target store, error, retry count and date. |
+| Regions | Check the US master and the domain, status and app installation for each destination. |
+
 ## Publishing
 
 Each deployment and database belongs to one master. Install the app on the master and each destination through Shopify so each has an offline session with `write_products` access.
@@ -194,7 +207,9 @@ US publishes update the Shopify product directly. Regional publishes write a ver
 
 A confirmed regional publish queues a sync job. Signed master-store product webhooks also enqueue observed versions. Duplicate deliveries are safe. Destination webhooks do not enqueue work. The worker reads the published version, resolves the regional product mapping and updates the target using its [offline Admin API session](https://shopify.dev/docs/api/shopify-app-react-router/latest/unauthenticated/unauthenticated-admin). If a newer version exists, it queues that version and marks the old one superseded.
 
-The worker serializes updates within each region using PostgreSQL transaction locks. A crash releases the lock. A retried write may reapply the same fields if Shopify accepted it before the database commit. A successful sync clears only the draft revision open at publish time. It preserves newer drafts and legacy drafts without a revision marker. Failures retry after 30, 60 and 120 seconds. The dashboard shows totals, recent jobs and failure reasons.
+The worker serializes updates within each region using PostgreSQL transaction locks. A crash releases the lock. A retried write may reapply the same fields if Shopify accepted it before the database commit. A successful sync clears only the draft revision open at publish time. It preserves newer drafts and legacy drafts without a revision marker.
+
+Each job gets up to three attempts. After the first failure the worker waits 30 seconds. After the second it waits 60 seconds. After the third it marks the job as failed. Open **Sync History** to see the reason.
 
 ## Production
 
