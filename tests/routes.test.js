@@ -44,7 +44,7 @@ const admin = {
   },
 };
 const db = {
-  productDraft: { findUnique: async () => null },
+  productDraft: { findUnique: async () => null, upsert() {}, deleteMany() {} },
   region: { upsert: async () => ({}) },
   session: { findFirst: async () => null },
   syncJob: {
@@ -130,17 +130,79 @@ const editorUrl =
   "https://app.example/app/editor?productId=" +
   encodeURIComponent(productId) +
   "&region=uk";
-function publish(digest) {
+
+function submit(intent, values = {}) {
   const body = new URLSearchParams({
-    intent: "publish",
     productId,
-    region: "uk",
-    baseDigest: digest,
-    ...fields,
+    region: "us",
+    intent,
+    ...values,
   });
   return editor.action({
     request: new Request(editorUrl, { method: "POST", body }),
   });
+}
+
+test("incomplete drafts can be saved and discarded without publishing", async (t) => {
+  const before = queries;
+  const key = { masterProductId: productId, regionCode: "eu" };
+  const saved = t.mock.method(db.productDraft, "upsert");
+  const removed = t.mock.method(db.productDraft, "deleteMany");
+  const draft = { region: "eu", title: " Boots ", description: "" };
+  assert.equal((await submit("save", draft)).ok, true);
+  const [{ create, update, where }] = saved.mock.calls[0].arguments;
+  assert.deepEqual(where, { masterProductId_regionCode: key });
+  assert.equal(update.data.title, "Boots");
+  assert.deepEqual(create, {
+    ...key,
+    data: update.data,
+    createdBy: session.shop,
+  });
+  const invalid = await submit("publish", draft);
+  assert.equal(invalid.status, 400);
+  assert.ok((await invalid.json()).errors.description);
+  assert.equal((await submit("discard", { region: "eu" })).ok, true);
+  assert.deepEqual(removed.mock.calls[0].arguments, [{ where: key }]);
+  assert.equal(queries, before);
+});
+
+test("master publish clears only the draft the editor opened", async (t) => {
+  const updatedAt = new Date("2026-01-01T00:00:00Z");
+  const row = { id: 8, updatedAt, data: { title: "Winter boots" } };
+  t.mock.method(db.productDraft, "findUnique", async () => row);
+  const removed = t.mock.method(db.productDraft, "deleteMany");
+  t.mock.method(admin, "graphql", async (query, { variables }) => {
+    assert.match(query, /mutation ProductUpdate/);
+    assert.deepEqual(variables.product, {
+      id: productId,
+      title: "Boots",
+      descriptionHtml: fields.description,
+      seo: { title: null, description: null },
+    });
+    return Response.json({
+      data: { productUpdate: { product: { id: productId } } },
+    });
+  });
+  const draft = {
+    ...fields,
+    draftId: "8",
+    draftUpdatedAt: updatedAt.toISOString(),
+  };
+  assert.equal((await submit("publish", { ...draft, draftId: "7" })).ok, true);
+  const stale = { ...draft, draftUpdatedAt: new Date(0).toISOString() };
+  assert.equal((await submit("publish", stale)).ok, true);
+  assert.equal(removed.mock.callCount(), 0);
+  assert.equal((await submit("publish", draft)).ok, true);
+  assert.deepEqual(removed.mock.calls[0].arguments[0].where, {
+    masterProductId: productId,
+    regionCode: "us",
+    id: 8,
+    updatedAt,
+  });
+});
+
+function publish(digest) {
+  return submit("publish", { region: "uk", baseDigest: digest, ...fields });
 }
 test("editor action, loader and signed webhook use the same published version", async () => {
   const empty = await render(editor, editorUrl);

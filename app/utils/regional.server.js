@@ -1,3 +1,6 @@
+export const PUBLISH_CONFLICT =
+  "Another edit was published. Reload the editor and review your changes.";
+
 export const PRODUCT_UPDATE = `#graphql
   mutation ProductUpdate($product: ProductUpdateInput!) {
     productUpdate(product: $product) { product { id } userErrors { field message } }
@@ -67,11 +70,7 @@ export async function publishRegional(
         code === "STALE_OBJECT" || code === "INVALID_COMPARE_DIGEST",
     )
   )
-    return {
-      status: 409,
-      error:
-        "Another edit was published. Reload the editor and review your changes.",
-    };
+    return { status: 409, error: PUBLISH_CONFLICT };
   if (
     json.errors?.length ||
     result?.userErrors?.length ||

@@ -5,7 +5,16 @@ export const LIMITS = {
   seoDescription: 160,
 };
 
-// mode "draft" = loose rules, mode "publish" = strict rules (we use it later)
+// Keep draft IDs, timestamps and version metadata out of the form fields.
+export function editableFields(data) {
+  return {
+    title: data?.title ?? "",
+    description: data?.description ?? "",
+    seoTitle: data?.seoTitle ?? "",
+    seoDescription: data?.seoDescription ?? "",
+  };
+}
+
 export function checkFields(fields, mode = "draft") {
   const errors = {};
   const title = fields.title.trim();

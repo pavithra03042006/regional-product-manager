@@ -1,4 +1,5 @@
 import { useLoaderData } from "react-router";
+import { editorUrl } from "../utils/regions";
 import { authenticateMaster } from "../master.server";
 import prisma from "../db.server";
 
@@ -99,7 +100,7 @@ export default function Products() {
                     {p.draftRegions.length ? p.draftRegions.join(", ") : "None"}
                   </s-table-cell>
                   <s-table-cell>
-                    <s-link href={`/app/editor?productId=${encodeURIComponent(p.id)}&region=us`}>
+                    <s-link href={editorUrl(p.id)}>
                       Edit
                     </s-link>
                   </s-table-cell>

@@ -25,6 +25,14 @@ const MAX_RETRIES = 3;
 // Errors whose message is written for the merchant and safe to show.
 class SyncError extends Error {}
 
+async function requestShopify(admin, query, variables) {
+  const response = await admin.graphql(query, {
+    variables,
+    signal: AbortSignal.timeout(8000),
+  });
+  return response.json();
+}
+
 async function storeAdmin(adminFor, shop, role) {
   try {
     return await adminFor(shop);
@@ -39,20 +47,10 @@ async function storeAdmin(adminFor, shop, role) {
 // so most products need no manual mapping at all.
 async function autoMap(tx, source, target, job, shopDomain) {
   const { masterProductId, regionCode } = job;
-  const json = await (
-    await source.graphql(HANDLE, {
-      variables: { id: masterProductId },
-      signal: AbortSignal.timeout(8000),
-    })
-  ).json();
+  const json = await requestShopify(source, HANDLE, { id: masterProductId });
   const handle = json.data?.product?.handle;
   if (!handle) return null;
-  const found = await (
-    await target.graphql(FIND_BY_HANDLE, {
-      variables: { handle },
-      signal: AbortSignal.timeout(8000),
-    })
-  ).json();
+  const found = await requestShopify(target, FIND_BY_HANDLE, { handle });
   const targetProductId = found.data?.productByIdentifier?.id;
   if (!isValidProductId(targetProductId))
     throw new SyncError(
@@ -60,18 +58,16 @@ async function autoMap(tx, source, target, job, shopDomain) {
     );
   return tx.productMapping.create({
     data: { masterProductId, regionCode, targetProductId },
-    include: { region: true },
   });
 }
 
 async function sync(job, tx, adminFor, env) {
   const { masterProductId, regionCode, version } = job;
   const source = await storeAdmin(adminFor, masterShop(env), "master");
-  const opts = {
-    variables: { id: masterProductId, region: regionCode },
-    signal: AbortSignal.timeout(8000),
-  };
-  const sourceJson = await (await source.graphql(CURRENT, opts)).json();
+  const sourceJson = await requestShopify(source, CURRENT, {
+    id: masterProductId,
+    region: regionCode,
+  });
   const raw = sourceJson.data?.product?.metafield?.value;
   if (sourceJson.errors?.length || !raw)
     throw new Error("Published regional content unavailable");
@@ -108,18 +104,13 @@ async function sync(job, tx, adminFor, env) {
   );
   let mapping = await tx.productMapping.findUnique({
     where: { masterProductId_regionCode: { masterProductId, regionCode } },
-    include: { region: true },
   });
   if (!mapping) mapping = await autoMap(tx, source, target, job, shopDomain);
   if (!mapping || !isValidProductId(mapping.targetProductId))
     throw new Error("Product mapping missing or invalid");
-  const response = await target.graphql(PRODUCT_UPDATE, {
-    variables: {
-      product: productInput(mapping.targetProductId, validated.data),
-    },
-    signal: AbortSignal.timeout(8000),
+  const json = await requestShopify(target, PRODUCT_UPDATE, {
+    product: productInput(mapping.targetProductId, validated.data),
   });
-  const json = await response.json();
   const update = json.data?.productUpdate;
   if (
     json.errors?.length ||

@@ -1,59 +1,33 @@
 import { z } from "zod";
 import sanitizeHtml from "sanitize-html";
+import { EDITOR_REGIONS } from "./regions.js";
+import { LIMITS } from "./validateFields.js";
 
-export const REGION_CODES = ["us", "uk", "eu", "au"];
+export const REGION_CODES = Object.keys(EDITOR_REGIONS);
 
-// ---------- Publish rules (strict) ----------
-const publishSchema = z
-  .object({
-    title: z
-      .string()
-      .trim()
-      .min(1, "Product Title is required")
-      .max(150, "Product Title cannot exceed 150 characters"),
-    description: z
-      .string()
-      .trim()
-      .min(1, "Product Description is required")
-      .max(50000, "Description cannot exceed 50,000 characters"),
-    seoTitle: z
-      .string()
-      .trim()
-      .max(70, "SEO Title cannot exceed 70 characters")
-      .optional(),
-    seoDescription: z
-      .string()
-      .trim()
-      .max(160, "SEO Description cannot exceed 160 characters")
-      .optional(),
-  })
-  .strict();
+function textField(name, label) {
+  const limit = LIMITS[name];
+  const max = limit.toLocaleString("en-US");
+  return z
+    .string()
+    .trim()
+    .max(limit, `${label} cannot exceed ${max} characters`);
+}
 
-// ---------- Draft rules (looser: fields can be empty) ----------
-const draftSchema = z
-  .object({
-    title: z
-      .string()
-      .trim()
-      .max(150, "Product Title cannot exceed 150 characters")
-      .optional(),
-    description: z
-      .string()
-      .trim()
-      .max(50000, "Description cannot exceed 50,000 characters")
-      .optional(),
-    seoTitle: z
-      .string()
-      .trim()
-      .max(70, "SEO Title cannot exceed 70 characters")
-      .optional(),
-    seoDescription: z
-      .string()
-      .trim()
-      .max(160, "SEO Description cannot exceed 160 characters")
-      .optional(),
-  })
-  .strict();
+// Drafts may be incomplete. Publishing also requires a title and description.
+const title = textField("title", "Product Title");
+const description = textField("description", "Description");
+const fields = z.strictObject({
+  title,
+  description,
+  seoTitle: textField("seoTitle", "SEO Title").optional(),
+  seoDescription: textField("seoDescription", "SEO Description").optional(),
+});
+const draftSchema = fields.partial();
+const publishSchema = fields.extend({
+  title: title.min(1, "Product Title is required"),
+  description: description.min(1, "Product Description is required"),
+});
 
 export function sanitizeDescription(html) {
   return sanitizeHtml(html, {
@@ -75,24 +49,23 @@ function run(schema, input) {
 
 export function validateForPublish(input) {
   const result = run(publishSchema, input);
-  if (result.valid) {
-    // The sanitizer decodes entities before providing text to the filter.
-    let text = "";
-    sanitizeHtml(result.data.description, {
-      allowedTags: [],
-      allowedAttributes: {},
-      textFilter(value) {
-        text += value;
-        return value;
-      },
-    });
-    if (!text.trim())
-      return {
-        valid: false,
-        errors: { description: ["Product Description must contain text"] },
-      };
-  }
-  return result;
+  if (!result.valid) return result;
+
+  // The sanitizer decodes entities before providing text to the filter.
+  let text = "";
+  sanitizeHtml(result.data.description, {
+    allowedTags: [],
+    allowedAttributes: {},
+    textFilter(value) {
+      text += value;
+      return value;
+    },
+  });
+  if (text.trim()) return result;
+  return {
+    valid: false,
+    errors: { description: ["Product Description must contain text"] },
+  };
 }
 
 export function validateForDraft(input) {

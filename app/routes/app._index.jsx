@@ -1,4 +1,5 @@
 import { useLoaderData } from "react-router";
+import { editorUrl } from "../utils/regions";
 import { authenticate } from "../shopify.server";
 import { masterShop } from "../utils/stores.server";
 import db from "../db.server";
@@ -71,7 +72,7 @@ export default function Dashboard() {
                 <s-table-row key={job.id}>
                   <s-table-cell>
                     <s-link
-                      href={`/app/editor?productId=${encodeURIComponent(job.masterProductId)}&region=${job.regionCode}`}
+                      href={editorUrl(job.masterProductId, job.regionCode)}
                     >
                       {job.masterProductId.split("/").pop()}
                     </s-link>

@@ -1,4 +1,6 @@
-export const REGIONS = ["uk", "eu", "au"];
+import { REGIONS } from "./regions.js";
+
+export { REGIONS };
 export const SHOP = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 
 // Accept the forms people actually paste: surrounding spaces or quotes,

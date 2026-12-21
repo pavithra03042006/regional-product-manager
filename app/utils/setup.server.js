@@ -1,11 +1,5 @@
-import { REGIONS, normalizeShop } from "./stores.server.js";
-
-const SHOP = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
-export const REGION_NAMES = {
-  uk: "United Kingdom",
-  eu: "European Union",
-  au: "Australia",
-};
+import { normalizeShop, SHOP } from "./stores.server.js";
+import { REGIONS, REGION_NAMES } from "./regions.js";
 
 // Regions configured in .env, normalized. Invalid or duplicate values are
 // reported, not used.

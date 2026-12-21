@@ -4,7 +4,7 @@ Manage product titles, HTML descriptions and SEO fields for UK, EU and Australia
 
 ## Open the app on Windows
 
-**Already set up? Double-click `Start.cmd`** in the project folder beside `package.json`. Keep the window open and click the Shopify preview link it shows. Press **q** in Shopify CLI to quit.
+**Already set up? Double-click `Start.cmd`** beside `package.json`. Keep the window open. Wait for React Router to print **Local** with a localhost address, then press **p** to open the Shopify preview. If you opened it early and got a grey page, refresh it now. Press **q** in Shopify CLI to quit.
 
 **First time on this laptop?** No Docker required.
 
@@ -221,6 +221,13 @@ VALUES ('gid://shopify/Product/111', 'uk', 'gid://shopify/Product/222', now());
 ```
 
 From the master store, publish a mapped test product. Verify the destination fields and the dashboard's success status. For a terminal failure, correct the configuration or content and publish a new version.
+
+## Follow one product through the code
+
+1. [Products](app/routes/app.products.jsx) finds products and links each one to the [editor](app/routes/app.editor.jsx). The editor shows the saved draft first, then falls back to the published content.
+2. [Editor actions](app/utils/editor.server.js) check store access and [validate the fields](app/utils/validateProduct.server.js). Save and discard affect only the local draft.
+3. Publishing the US version updates the master product directly. For UK, EU and AU, [regional publishing](app/utils/regional.server.js) saves a version on the master product and queues a sync.
+4. The [sync worker](app/utils/sync.server.js) finds the destination product, updates it and clears the matching draft after success. The [dashboard](app/routes/app._index.jsx) shows the result.
 
 ## Verification
 

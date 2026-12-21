@@ -7,8 +7,10 @@ Regional Product Manager  |  Windows setup
 4. Open Start.cmd. Enter your master store's .myshopify.com address.
    In Shopify Admin, find it under Settings > Domains.
    Press Enter for each regional store you want to skip.
-5. Sign in to Shopify with an account that can access the app and
-   the development store. Open the preview link and approve installation.
+5. Sign in to Shopify with access to the app and development store.
+   Wait for React Router to show "Local" and a localhost address.
+   Press p to open the Shopify preview. Approve installation if prompted.
+   If you opened the preview early and got a grey page, refresh it now.
 
 Keep the window open while working. Press q in Shopify CLI to quit.
 Next time just open Start.cmd.
